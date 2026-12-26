@@ -38,7 +38,7 @@ export function describeDriveError(status: number, body: DriveErrorBody | null):
   ) {
     return (
       'Google Drive API chưa được bật cho dự án Google Cloud của app nên chưa lưu được file gốc lên Drive. ' +
-      'Vào console.cloud.google.com/apis/library/drive.googleapis.com (dự án cryptic-utility-nlhpf), bấm Enable rồi tải sách lên lại.'
+      'Vào console.cloud.google.com/apis/library/drive.googleapis.com (dự án tra-cuu-sach-thu-y), bấm Enable rồi tải sách lên lại.'
     );
   }
   if (

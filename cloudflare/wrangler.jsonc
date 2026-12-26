@@ -21,7 +21,7 @@
   ],
   "vars": {
     // Project ID Firebase (cau hinh cong khai, giong firebase-applet-config.json)
-    "FIREBASE_PROJECT_ID": "cryptic-utility-nlhpf",
+    "FIREBASE_PROJECT_ID": "tra-cuu-sach-thu-y",
     // Model Gemini; doi tai day neu Google doi ten model, khong can sua code.
     "GEMINI_MODEL": "gemini-flash-latest",
     "GEMINI_FALLBACK_MODEL": "gemini-flash-lite-latest"

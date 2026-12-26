@@ -73,7 +73,7 @@ Vào [Firebase Console](https://console.firebase.google.com) → dự án của 
 Để app lưu được tệp gốc vào Drive của quản trị, cần bật Google Drive API cho dự án Google Cloud của app:
 
 1. Mở [console.cloud.google.com/apis/library/drive.googleapis.com](https://console.cloud.google.com/apis/library/drive.googleapis.com), đăng nhập bằng tài khoản quản trị dự án.
-2. Chọn đúng dự án **`cryptic-utility-nlhpf`** (dự án Firebase của app) ở thanh chọn dự án phía trên.
+2. Chọn đúng dự án **`tra-cuu-sach-thu-y`** (dự án Firebase của app) ở thanh chọn dự án phía trên.
 3. Bấm **Enable** (Bật). Chờ vài phút để Google kích hoạt.
 
 Chưa bật bước này thì sách vẫn nạp và tra cứu được, chỉ riêng tệp gốc không lưu lên Drive được và app sẽ báo rõ.
