@@ -1,0 +1,293 @@
+// Nap tai lieu len Cloudflare: boc van ban ngay trong trinh duyet quan tri
+// (PDF bang pdfjs-dist), cat doan + trich chi muc thuoc tai may quan tri,
+// roi gui theo lo nho len Worker/D1 va luu tep goc len R2.
+// Cach nay tranh viec boc PDF tren Worker (Workers Free chi co 10ms CPU/request).
+import { apiUrl } from './api';
+import { extractDrugEntries } from './drugExtract';
+import { chunkPages, chunkText, cleanExtractedText, type TextChunk } from './textUtils';
+
+export type IngestSourceType = 'pdf' | 'txt' | 'md' | 'text';
+
+export interface IngestProgress {
+  stage: 'extract' | 'upload-file' | 'upload-chunks' | 'upload-drugs' | 'finalize' | 'done';
+  message: string;
+  /** 0..100 */
+  percent: number;
+}
+
+export interface IngestResultDoc {
+  id: string;
+  title: string;
+  sourceType: IngestSourceType;
+  isActive: boolean;
+  chunkCount: number;
+  charCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const MAX_FILE_BYTES = 35 * 1024 * 1024;
+const CHUNKS_PER_BATCH = 40;
+const DRUGS_PER_BATCH = 150;
+
+export function detectFileType(file: File): 'pdf' | 'txt' | 'md' | null {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.pdf') || file.type === 'application/pdf') return 'pdf';
+  if (lower.endsWith('.md') || file.type === 'text/markdown') return 'md';
+  if (lower.endsWith('.txt') || file.type === 'text/plain') return 'txt';
+  return null;
+}
+
+/** Boc van ban tung trang tu PDF ngay trong trinh duyet. */
+export async function extractPdfPages(
+  file: File,
+  onProgress?: (p: IngestProgress) => void
+): Promise<string[]> {
+  const pdfjs = await import('pdfjs-dist');
+  const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+  const data = new Uint8Array(await file.arrayBuffer());
+  let pdf;
+  try {
+    pdf = await pdfjs.getDocument({ data }).promise;
+  } catch {
+    throw new Error(
+      'Không mở được tệp PDF này (tệp có thể bị hỏng hoặc có mật khẩu). Vui lòng kiểm tra lại tệp.'
+    );
+  }
+  const pages: string[] = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const textContent = await page.getTextContent();
+    let text = '';
+    let lastY: number | null = null;
+    for (const item of textContent.items) {
+      if (!('str' in item)) continue;
+      const y = Array.isArray(item.transform) ? item.transform[5] : null;
+      if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) text += '\n';
+      text += item.str;
+      if (item.hasEOL) text += '\n';
+      else text += ' ';
+      lastY = y;
+    }
+    pages.push(cleanExtractedText(text));
+    if (onProgress && (i % 10 === 0 || i === pdf.numPages)) {
+      onProgress({
+        stage: 'extract',
+        message: `Đang bóc văn bản từ PDF: trang ${i}/${pdf.numPages}…`,
+        percent: Math.round((i / pdf.numPages) * 40),
+      });
+    }
+  }
+  await pdf.destroy();
+  return pages;
+}
+
+async function apiJson<T>(
+  path: string,
+  headers: HeadersInit,
+  init: RequestInit
+): Promise<T> {
+  const res = await fetch(apiUrl(path), { ...init, headers });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || 'Máy chủ báo lỗi. Vui lòng thử lại.');
+  }
+  return data;
+}
+
+export interface IngestParams {
+  headers: HeadersInit;
+  title: string;
+  /** Tep goc (PDF/TXT/MD) hoac null neu dan van ban truc tiep. */
+  file: File | null;
+  /** Noi dung dan truc tiep (khi file = null). */
+  textContent?: string;
+  /** Neu co: thay noi dung tai lieu nay thay vi tao moi. */
+  existingDocId?: string;
+  /** Trang thai kich hoat sau khi nap xong (mac dinh true). */
+  isActive?: boolean;
+  onProgress?: (p: IngestProgress) => void;
+}
+
+export async function ingestDocument(params: IngestParams): Promise<{
+  document: IngestResultDoc;
+  summary: unknown;
+}> {
+  const { headers, onProgress } = params;
+  const jsonHeaders = { ...headers, 'Content-Type': 'application/json' };
+
+  let sourceType: IngestSourceType = 'text';
+  let chunks: TextChunk[] = [];
+  let pageCount: number | undefined;
+  let charCount = 0;
+
+  if (params.file) {
+    const file = params.file;
+    if (file.size > MAX_FILE_BYTES) {
+      throw new Error('Tệp tải lên vượt quá giới hạn 35 MB.');
+    }
+    const detected = detectFileType(file);
+    if (!detected) {
+      throw new Error('Chỉ hỗ trợ tải lên tệp định dạng PDF, TXT hoặc Markdown (.md).');
+    }
+    sourceType = detected;
+    onProgress?.({ stage: 'extract', message: 'Đang đọc tệp…', percent: 2 });
+    if (detected === 'pdf') {
+      const pages = await extractPdfPages(file, onProgress);
+      pageCount = pages.length;
+      charCount = pages.reduce((sum, p) => sum + p.length, 0);
+      chunks = chunkPages(pages);
+    } else {
+      const text = cleanExtractedText(await file.text());
+      charCount = text.length;
+      chunks = chunkText(text);
+    }
+    if (charCount < 10 || chunks.length === 0) {
+      // PDF scan anh khong co lop chu: bao ro, khong luu sach rong.
+      throw new Error(
+        detected === 'pdf'
+          ? 'Tệp PDF này không có lớp chữ (có thể là PDF scan ảnh) nên hệ thống không bóc được nội dung và chưa lưu gì vào kho. Vui lòng OCR tệp trước (chuyển ảnh scan thành chữ) rồi tải lên lại, hoặc dán nội dung văn bản trực tiếp.'
+          : 'Không trích xuất được nội dung văn bản từ tệp này (tệp có thể rỗng). Vui lòng kiểm tra lại hoặc dán nội dung văn bản trực tiếp.'
+      );
+    }
+    if (detected === 'pdf' && pageCount && charCount / pageCount < 20) {
+      throw new Error(
+        'Tệp PDF này gần như không có lớp chữ (có thể là PDF scan ảnh) nên hệ thống chưa lưu gì vào kho. Vui lòng OCR tệp trước rồi tải lên lại.'
+      );
+    }
+  } else {
+    const text = cleanExtractedText(params.textContent ?? '');
+    if (text.length < 10) throw new Error('Nội dung tài liệu cần có ít nhất 10 ký tự.');
+    charCount = text.length;
+    chunks = chunkText(text);
+  }
+
+  onProgress?.({
+    stage: 'upload-chunks',
+    message: `Đã bóc ${chunks.length} đoạn văn bản. Đang tạo bản ghi tài liệu…`,
+    percent: 45,
+  });
+
+  // 1) Tao ban ghi cho (hoac dat lai tai lieu cu ve trang thai dang nap).
+  let docId: string;
+  if (params.existingDocId) {
+    const data = await apiJson<{ document: IngestResultDoc }>(
+      `/api/admin/documents/${encodeURIComponent(params.existingDocId)}`,
+      jsonHeaders,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          mode: 'chunked',
+          title: params.title.trim() || undefined,
+          sourceType,
+          fileName: params.file?.name,
+          pageCount,
+        }),
+      }
+    );
+    docId = data.document.id;
+  } else {
+    const data = await apiJson<{ document: IngestResultDoc }>(
+      '/api/admin/documents',
+      jsonHeaders,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'chunked',
+          title: params.title.trim(),
+          sourceType,
+          fileName: params.file?.name,
+          pageCount,
+        }),
+      }
+    );
+    docId = data.document.id;
+  }
+
+  try {
+    // 2) Luu tep goc len R2 (khong bat buoc cho tra cuu; loi o day khong huy ca qua trinh).
+    if (params.file) {
+      onProgress?.({ stage: 'upload-file', message: 'Đang lưu tệp gốc…', percent: 50 });
+      try {
+        const res = await fetch(apiUrl(`/api/admin/documents/${encodeURIComponent(docId)}/file`), {
+          method: 'PUT',
+          headers: { ...headers, 'Content-Type': params.file.type || 'application/octet-stream' },
+          body: params.file,
+        });
+        if (!res.ok) {
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          console.warn('Luu tep goc len R2 that bai:', data.error || res.status);
+        }
+      } catch (err) {
+        console.warn('Luu tep goc len R2 that bai:', err);
+      }
+    }
+
+    // 3) Gui cac doan van ban theo lo.
+    for (let start = 0; start < chunks.length; start += CHUNKS_PER_BATCH) {
+      const batch = chunks.slice(start, start + CHUNKS_PER_BATCH);
+      await apiJson(`/api/admin/documents/${encodeURIComponent(docId)}/chunks`, jsonHeaders, {
+        method: 'POST',
+        body: JSON.stringify({
+          chunks: batch.map((c) => ({
+            index: c.index,
+            content: c.content,
+            normalized: c.normalized,
+            pageStart: c.pageStart,
+          })),
+        }),
+      });
+      const done = Math.min(chunks.length, start + CHUNKS_PER_BATCH);
+      onProgress?.({
+        stage: 'upload-chunks',
+        message: `Đang nạp đoạn văn bản: ${done}/${chunks.length}…`,
+        percent: 50 + Math.round((done / chunks.length) * 35),
+      });
+    }
+
+    // 4) Chi muc ten thuoc (trich tai trinh duyet) gui theo lo.
+    onProgress?.({ stage: 'upload-drugs', message: 'Đang lập chỉ mục tên thuốc…', percent: 88 });
+    const drugEntries = extractDrugEntries(chunks.map((c) => c.content));
+    for (let start = 0; start < drugEntries.length; start += DRUGS_PER_BATCH) {
+      await apiJson(`/api/admin/documents/${encodeURIComponent(docId)}/drugs`, jsonHeaders, {
+        method: 'POST',
+        body: JSON.stringify({ entries: drugEntries.slice(start, start + DRUGS_PER_BATCH) }),
+      });
+    }
+
+    // 5) Hoan tat: kich hoat tai lieu.
+    onProgress?.({ stage: 'finalize', message: 'Đang hoàn tất nạp tài liệu…', percent: 96 });
+    const finalData = await apiJson<{ document: IngestResultDoc; summary: unknown }>(
+      `/api/admin/documents/${encodeURIComponent(docId)}/finalize`,
+      jsonHeaders,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          chunkCount: chunks.length,
+          charCount,
+          isActive: params.isActive !== false,
+        }),
+      }
+    );
+    onProgress?.({ stage: 'done', message: 'Đã nạp xong tài liệu.', percent: 100 });
+    return finalData;
+  } catch (err) {
+    // Nap loi giua chung: xoa ban ghi cho de kho khong con tai lieu nap do dang
+    // (chi khi tao moi; tai lieu cu dang thay the thi giu lai de quan tri thu lai).
+    if (!params.existingDocId) {
+      try {
+        await fetch(apiUrl(`/api/admin/documents/${encodeURIComponent(docId)}`), {
+          method: 'DELETE',
+          headers,
+        });
+      } catch {
+        // Bo qua loi don dep.
+      }
+    }
+    throw err instanceof Error
+      ? err
+      : new Error('Không thể nạp tài liệu. Vui lòng kiểm tra kết nối và thử lại.');
+  }
+}

@@ -1,0 +1,8 @@
+# Sao chep thanh .dev.vars de chay thu o may local (wrangler dev).
+# TUYET DOI khong commit .dev.vars, khong dan khoa that vao chat/GitHub.
+# Tren Cloudflare that, dat bang: npx wrangler secret put GEMINI_API_KEY
+GEMINI_API_KEY=
+ADMIN_EMAILS=
+# Chi dung khi test local de goi API quan tri khong can dang nhap Firebase.
+# KHONG BAO GIO dat bien nay tren Cloudflare that (production).
+DEV_ADMIN_TOKEN=

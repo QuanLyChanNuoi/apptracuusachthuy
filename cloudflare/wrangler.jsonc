@@ -1,0 +1,36 @@
+{
+  // Ban Cloudflare Free: 1 Worker phuc vu giao dien tinh (dist/) + API /api/*
+  "name": "tra-cuu-sach-thu-y",
+  "main": "worker/src/index.ts",
+  "compatibility_date": "2025-12-01",
+  // Khong dung nodejs_compat: Worker chi dung Web API chuan (fetch, crypto.subtle).
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tra-cuu-sach-db",
+      // Thay bang database_id that sau khi chay: npx wrangler d1 create tra-cuu-sach-db
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "tra-cuu-sach-files"
+    }
+  ],
+  "vars": {
+    // Project ID Firebase (cau hinh cong khai, giong firebase-applet-config.json)
+    "FIREBASE_PROJECT_ID": "cryptic-utility-nlhpf",
+    // Model Gemini; doi tai day neu Google doi ten model, khong can sua code.
+    "GEMINI_MODEL": "gemini-flash-latest",
+    "GEMINI_FALLBACK_MODEL": "gemini-flash-lite-latest"
+  },
+  "observability": { "enabled": true }
+}
