@@ -1,7 +1,8 @@
 -- Schema D1 cho ban Cloudflare Free.
 -- Khac ban Node: khong luu toan van trong documents.content (gioi han 1 MB/dong cua D1,
 -- sach lon se vuot). Toan van duoc dung lai tu document_chunks khi quan tri mo sua.
--- Tep goc (PDF/TXT/MD) luu o R2, cot r2_key giu khoa doi tuong.
+-- Tep goc luu o Google Drive cua quan tri (thu muc TraCuuSachThuY) thay cho R2
+-- (kich hoat R2 doi phuong thuc thanh toan); D1 chi giu ma/link Drive.
 
 CREATE TABLE IF NOT EXISTS system_meta (
   key TEXT PRIMARY KEY,
@@ -35,7 +36,8 @@ CREATE TABLE IF NOT EXISTS documents (
   char_count INTEGER NOT NULL DEFAULT 0,
   page_count INTEGER,
   file_name TEXT,
-  r2_key TEXT,
+  drive_file_id TEXT,
+  drive_url TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

@@ -20,6 +20,8 @@ export interface StoredDocumentMeta {
   isActive: boolean;
   chunkCount: number;
   charCount: number;
+  driveFileId: string | null;
+  driveUrl: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -41,7 +43,8 @@ interface DocRow {
   char_count: number;
   page_count: number | null;
   file_name: string | null;
-  r2_key: string | null;
+  drive_file_id: string | null;
+  drive_url: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -54,6 +57,8 @@ function toMeta(row: DocRow): StoredDocumentMeta {
     isActive: row.is_active === 1,
     chunkCount: row.chunk_count,
     charCount: row.char_count,
+    driveFileId: row.drive_file_id,
+    driveUrl: row.drive_url,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

@@ -32,6 +32,8 @@ interface AdminDocMeta {
   isActive: boolean;
   chunkCount: number;
   charCount: number;
+  driveFileId?: string | null;
+  driveUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -259,7 +261,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
         file: inputMode === 'file' ? selectedFile : null,
         textContent: inputMode === 'text' ? newContent : undefined,
         onProgress: setIngestProgress,
-      }) as { document?: AdminDocMeta; summary?: KnowledgeSummary; error?: string };
+      }) as { document?: AdminDocMeta; summary?: KnowledgeSummary; error?: string; driveWarning?: string };
 
       if (!data.document) {
         setFeedback({
@@ -286,7 +288,9 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
       setActiveTab('list');
       setFeedback({
         type: 'success',
-        message: 'Đã cập nhật tài liệu mới vào kho dữ liệu. Nội dung mới được áp dụng ngay cho các lượt tra cứu tiếp theo.',
+        message:
+          'Đã cập nhật tài liệu mới vào kho dữ liệu. Nội dung mới được áp dụng ngay cho các lượt tra cứu tiếp theo.' +
+          (data.driveWarning ? ` Lưu ý: ${data.driveWarning}` : ''),
       });
     } catch (err) {
       setFeedback({
@@ -331,7 +335,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
     setIngestProgress(null);
     try {
       const headers = await getBearerHeaders(firebaseUser);
-      let data: { document?: AdminDocMeta; summary?: KnowledgeSummary; error?: string };
+      let data: { document?: AdminDocMeta; summary?: KnowledgeSummary; error?: string; driveWarning?: string };
 
       if (editFile || editContent.trim() !== editingDoc.content.trim()) {
         // Thay noi dung: boc/cat doan trong trinh duyet, gui theo lo (giong luc them moi).
@@ -343,7 +347,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
           existingDocId: editingDoc.id,
           isActive: editingDoc.isActive,
           onProgress: setIngestProgress,
-        }) as { document?: AdminDocMeta; summary?: KnowledgeSummary; error?: string };
+        }) as { document?: AdminDocMeta; summary?: KnowledgeSummary; error?: string; driveWarning?: string };
       } else {
         // Chi doi tieu de: cap nhat nhe, khong nap lai noi dung.
         const res = await fetch(apiUrl(`/api/admin/documents/${encodeURIComponent(editingDoc.id)}`), {
@@ -375,7 +379,9 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
       setEditingDoc(null);
       setFeedback({
         type: 'success',
-        message: 'Đã lưu thay đổi và tái lập chỉ mục thành công.',
+        message:
+          'Đã lưu thay đổi và tái lập chỉ mục thành công.' +
+          (data.driveWarning ? ` Lưu ý: ${data.driveWarning}` : ''),
       });
     } catch (err) {
       setFeedback({
@@ -861,8 +867,18 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
                     const isBusy = busyDocId === docMeta.id || loadingEditId === docMeta.id;
                     return (
                       <tr key={docMeta.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3.5 px-4 font-medium text-slate-900 max-w-xs truncate">
-                          {docMeta.title}
+                        <td className="py-3.5 px-4 font-medium text-slate-900 max-w-xs">
+                          <span className="block truncate">{docMeta.title}</span>
+                          {docMeta.driveUrl && (
+                            <a
+                              href={docMeta.driveUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-0.5 inline-block text-xs font-normal text-[#0F766E] hover:underline"
+                            >
+                              Mở file gốc trên Drive
+                            </a>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
                           {formatSourceType(docMeta.sourceType)}

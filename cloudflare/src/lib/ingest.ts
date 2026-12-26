@@ -1,15 +1,18 @@
 // Nap tai lieu len Cloudflare: boc van ban ngay trong trinh duyet quan tri
 // (PDF bang pdfjs-dist), cat doan + trich chi muc thuoc tai may quan tri,
-// roi gui theo lo nho len Worker/D1 va luu tep goc len R2.
+// roi gui theo lo nho len Worker/D1. Tep goc luu vao Google Drive cua quan tri
+// (thu muc TraCuuSachThuY, tu trinh duyet) thay cho R2 (kich hoat R2 doi the).
 // Cach nay tranh viec boc PDF tren Worker (Workers Free chi co 10ms CPU/request).
 import { apiUrl } from './api';
 import { extractDrugEntries } from './drugExtract';
+import { uploadFileToDrive } from './drive';
+import { getGoogleDriveAccessToken } from './firebase';
 import { chunkPages, chunkText, cleanExtractedText, type TextChunk } from './textUtils';
 
 export type IngestSourceType = 'pdf' | 'txt' | 'md' | 'text';
 
 export interface IngestProgress {
-  stage: 'extract' | 'upload-file' | 'upload-chunks' | 'upload-drugs' | 'finalize' | 'done';
+  stage: 'extract' | 'upload-drive' | 'upload-chunks' | 'upload-drugs' | 'finalize' | 'done';
   message: string;
   /** 0..100 */
   percent: number;
@@ -22,6 +25,8 @@ export interface IngestResultDoc {
   isActive: boolean;
   chunkCount: number;
   charCount: number;
+  driveFileId?: string | null;
+  driveUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -114,6 +119,8 @@ export interface IngestParams {
 export async function ingestDocument(params: IngestParams): Promise<{
   document: IngestResultDoc;
   summary: unknown;
+  /** Canh bao khong chan: sach da nap nhung tep goc chua luu duoc len Drive. */
+  driveWarning?: string;
 }> {
   const { headers, onProgress } = params;
   const jsonHeaders = { ...headers, 'Content-Type': 'application/json' };
@@ -122,6 +129,8 @@ export async function ingestDocument(params: IngestParams): Promise<{
   let chunks: TextChunk[] = [];
   let pageCount: number | undefined;
   let charCount = 0;
+  let driveAccessToken: string | null = null;
+  let driveWarning: string | undefined;
 
   if (params.file) {
     const file = params.file;
@@ -133,7 +142,23 @@ export async function ingestDocument(params: IngestParams): Promise<{
       throw new Error('Chỉ hỗ trợ tải lên tệp định dạng PDF, TXT hoặc Markdown (.md).');
     }
     sourceType = detected;
-    onProgress?.({ stage: 'extract', message: 'Đang đọc tệp…', percent: 2 });
+    // Xin quyen Drive ngay luc nay (con cu chi bam nut cua quan tri, trinh
+    // duyet khong chan popup); viec tai tep goc len Drive lam sau khi boc chu
+    // thanh cong. Loi/tu choi quyen khong chan nap sach, chi canh bao.
+    onProgress?.({
+      stage: 'upload-drive',
+      message: 'Đang xin quyền lưu file gốc lên Google Drive…',
+      percent: 2,
+    });
+    try {
+      driveAccessToken = await getGoogleDriveAccessToken();
+    } catch (err) {
+      driveWarning =
+        err instanceof Error
+          ? err.message
+          : 'Chưa xin được quyền Google Drive nên file gốc chưa được lưu lên Drive.';
+    }
+    onProgress?.({ stage: 'extract', message: 'Đang đọc tệp…', percent: 3 });
     if (detected === 'pdf') {
       const pages = await extractPdfPages(file, onProgress);
       pageCount = pages.length;
@@ -206,22 +231,32 @@ export async function ingestDocument(params: IngestParams): Promise<{
     docId = data.document.id;
   }
 
+  let driveFileId: string | null = null;
+  let driveUrl: string | null = null;
   try {
-    // 2) Luu tep goc len R2 (khong bat buoc cho tra cuu; loi o day khong huy ca qua trinh).
-    if (params.file) {
-      onProgress?.({ stage: 'upload-file', message: 'Đang lưu tệp gốc…', percent: 50 });
+    // 2) Luu tep goc len Google Drive cua quan tri (khong bat buoc cho tra
+    // cuu; loi o day chi canh bao, sach van nap tiep).
+    if (params.file && driveAccessToken) {
+      onProgress?.({
+        stage: 'upload-drive',
+        message: 'Đang lưu file gốc lên Google Drive…',
+        percent: 46,
+      });
       try {
-        const res = await fetch(apiUrl(`/api/admin/documents/${encodeURIComponent(docId)}/file`), {
-          method: 'PUT',
-          headers: { ...headers, 'Content-Type': params.file.type || 'application/octet-stream' },
-          body: params.file,
+        const uploaded = await uploadFileToDrive(params.file, driveAccessToken, (percent) => {
+          onProgress?.({
+            stage: 'upload-drive',
+            message: `Đang lưu file gốc lên Google Drive: ${percent}%…`,
+            percent: 46 + Math.round(percent * 0.03),
+          });
         });
-        if (!res.ok) {
-          const data = (await res.json().catch(() => ({}))) as { error?: string };
-          console.warn('Luu tep goc len R2 that bai:', data.error || res.status);
-        }
+        driveFileId = uploaded.id;
+        driveUrl = uploaded.webViewLink;
       } catch (err) {
-        console.warn('Luu tep goc len R2 that bai:', err);
+        driveWarning =
+          err instanceof Error
+            ? err.message
+            : 'Không lưu được file gốc lên Google Drive. Sách vẫn nạp vào kho tra cứu bình thường.';
       }
     }
 
@@ -268,11 +303,13 @@ export async function ingestDocument(params: IngestParams): Promise<{
           chunkCount: chunks.length,
           charCount,
           isActive: params.isActive !== false,
+          driveFileId,
+          driveUrl,
         }),
       }
     );
     onProgress?.({ stage: 'done', message: 'Đã nạp xong tài liệu.', percent: 100 });
-    return finalData;
+    return { ...finalData, ...(driveWarning ? { driveWarning } : {}) };
   } catch (err) {
     // Nap loi giua chung: xoa ban ghi cho de kho khong con tai lieu nap do dang
     // (chi khi tao moi; tai lieu cu dang thay the thi giu lai de quan tri thu lai).

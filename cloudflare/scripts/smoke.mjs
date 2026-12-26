@@ -1,4 +1,4 @@
-// Smoke test ban Cloudflare chay local (wrangler dev + D1/R2 local).
+// Smoke test ban Cloudflare chay local (wrangler dev + D1 local).
 // Cach dung:
 //   1) Tao .dev.vars co DEV_ADMIN_TOKEN=test-local (chi local, khong len production)
 //   2) npm run build && npm run db:migrate:local && npx wrangler dev --port 8787
@@ -40,7 +40,7 @@ check('Admin token sai -> 401', badToken.status === 401, JSON.stringify(badToken
 const me = await call('/api/admin/me', { headers: adminHeaders });
 check('Admin DEV token (local) -> 200', me.status === 200 && !!me.data.admin, JSON.stringify(me.data.admin || me.data));
 
-// 3. Nap sach tong hop theo dung luong trinh duyet: tao cho -> lo doan -> chi muc thuoc -> tep goc R2 -> finalize
+// 3. Nap sach tong hop theo dung luong trinh duyet: tao cho -> lo doan -> chi muc thuoc -> finalize (kem link Drive gia lap)
 const page1 = [
   'Amoxicillin (Amoxycillin)',
   '(Synulox, Augmentin) POM-V',
@@ -87,19 +87,29 @@ const drugRes = await call(`/api/admin/documents/${docId}/drugs`, {
 });
 check('Gui chi muc ten thuoc', drugRes.status === 200, JSON.stringify(drugRes.data));
 
-const fileRes = await fetch(`${BASE}/api/admin/documents/${docId}/file`, {
-  method: 'PUT',
-  headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/pdf' },
-  body: '%PDF-1.4 smoke-test-original-file',
-});
-check('Luu tep goc len R2', fileRes.status === 200, await fileRes.text());
 
+const finBadDrive = await call(`/api/admin/documents/${docId}/finalize`, {
+  method: 'POST', headers: adminHeaders,
+  body: JSON.stringify({ chunkCount: 2, charCount, isActive: true,
+    driveFileId: 'smoke-drive-id', driveUrl: 'https://example.com/khong-phai-drive' }),
+});
+check('Finalize link Drive sai -> 400', finBadDrive.status === 400, JSON.stringify(finBadDrive.data));
+
+const driveUrl = 'https://drive.google.com/file/d/smoke-drive-id/view';
 const fin = await call(`/api/admin/documents/${docId}/finalize`, {
   method: 'POST', headers: adminHeaders,
-  body: JSON.stringify({ chunkCount: 2, charCount, isActive: true }),
+  body: JSON.stringify({ chunkCount: 2, charCount, isActive: true,
+    driveFileId: 'smoke-drive-id', driveUrl }),
 });
 check('Finalize kich hoat tai lieu', fin.status === 200 && fin.data.document?.isActive === true &&
   fin.data.document?.chunkCount === 2, JSON.stringify(fin.data.document || fin.data));
+check('Finalize luu link file goc Google Drive',
+  fin.data.document?.driveFileId === 'smoke-drive-id' && fin.data.document?.driveUrl === driveUrl,
+  JSON.stringify(fin.data.document || fin.data));
+const docList = await call('/api/admin/documents', { headers: adminHeaders });
+check('Danh sach tai lieu co link Drive',
+  docList.data.documents?.some((d) => d.id === docId && d.driveUrl === driveUrl),
+  JSON.stringify(docList.data.documents));
 
 // 4. Goi y ten thuoc ngay sau khi nap
 const suggest = await call('/api/drugs/suggest?q=amox&limit=8');

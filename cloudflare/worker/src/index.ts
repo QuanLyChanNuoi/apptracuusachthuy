@@ -1,6 +1,6 @@
 // Worker chinh: phuc vu giao dien tinh (Workers Static Assets) + API /api/*.
 // Contract API giu nguyen ban Node (server.ts), cong them cac endpoint nap sach
-// theo lo (chunks/drugs/finalize/file) de trinh duyet quan tri boc PDF va gui dan,
+// theo lo (chunks/drugs/finalize) de trinh duyet quan tri boc PDF va gui dan,
 // tranh vuot gioi han 10ms CPU/request cua Workers Free.
 import type { Env } from './env';
 import { requireAdmin } from './auth';
@@ -19,7 +19,6 @@ import {
 import { LookupServiceError, processPublicLookup } from './lookup';
 import { chunkText, cleanExtractedText } from '../../src/lib/textUtils';
 
-const MAX_FILE_BYTES = 35 * 1024 * 1024;
 const MAX_DIRECT_CONTENT_CHARS = 60000;
 const MAX_CHUNKS_PER_BATCH = 60;
 const MAX_DRUGS_PER_BATCH = 200;
@@ -308,7 +307,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
       return json({ document: row ? toMeta(row) : null, summary: await summaryWithIndexing(env) }, 201);
     }
 
-    const docMatch = /^\/api\/admin\/documents\/([^/]+)(\/(chunks|drugs|finalize|file|toggle))?$/.exec(path);
+    const docMatch = /^\/api\/admin\/documents\/([^/]+)(\/(chunks|drugs|finalize|toggle))?$/.exec(path);
     if (docMatch) {
       const docId = decodeURIComponent(docMatch[1]);
       const sub = docMatch[3];
@@ -361,7 +360,13 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
       }
 
       if (sub === 'finalize' && method === 'POST') {
-        const body = await readJson<{ chunkCount?: unknown; charCount?: unknown; isActive?: unknown }>(req);
+        const body = await readJson<{
+          chunkCount?: unknown;
+          charCount?: unknown;
+          isActive?: unknown;
+          driveFileId?: unknown;
+          driveUrl?: unknown;
+        }>(req);
         const count = await env.DB
           .prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(LENGTH(content)), 0) AS chars FROM document_chunks WHERE document_id = ?')
           .bind(docId)
@@ -377,14 +382,35 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
           );
         }
         const isActive = body?.isActive === false ? 0 : 1;
+        // Link file goc tren Google Drive cua quan tri (trinh duyet tu tai len,
+        // Worker chi luu ma/link). Gui null = xoa link cu; khong gui = giu nguyen.
+        const hasDriveField =
+          !!body && ('driveFileId' in body || 'driveUrl' in body);
+        const driveFileId = hasDriveField
+          ? typeof body?.driveFileId === 'string' && body.driveFileId.trim()
+            ? body.driveFileId.trim().slice(0, 128)
+            : null
+          : existing.drive_file_id;
+        const driveUrlRaw =
+          hasDriveField && typeof body?.driveUrl === 'string' ? body.driveUrl.trim() : null;
+        if (
+          driveUrlRaw &&
+          !/^https:\/\/(drive|docs)\.google\.com\//.test(driveUrlRaw)
+        ) {
+          return json({ error: 'Đường dẫn file gốc Google Drive không hợp lệ.' }, 400);
+        }
+        const driveUrl = hasDriveField ? driveUrlRaw?.slice(0, 512) ?? null : existing.drive_url;
         await env.DB.prepare(
-          `UPDATE documents SET status = 'ready', is_active = ?, chunk_count = ?, char_count = ?, updated_at = ?
+          `UPDATE documents SET status = 'ready', is_active = ?, chunk_count = ?, char_count = ?,
+             drive_file_id = ?, drive_url = ?, updated_at = ?
            WHERE id = ?`
         )
           .bind(
             isActive,
             actualChunks,
             typeof body?.charCount === 'number' ? Math.floor(body.charCount) : (count?.chars ?? 0),
+            driveFileId,
+            driveUrl,
             now,
             docId
           )
@@ -393,24 +419,6 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
         return json({ document: row ? toMeta(row) : null, summary: await summaryWithIndexing(env) });
       }
 
-      if (sub === 'file' && method === 'PUT') {
-        const len = Number(req.headers.get('content-length') || 0);
-        if (len > MAX_FILE_BYTES) {
-          return json({ error: 'Tệp tải lên vượt quá giới hạn 35 MB.' }, 413);
-        }
-        if (!req.body) return json({ error: 'Không nhận được nội dung tệp.' }, 400);
-        const ext = existing.source_type === 'pdf' ? '.pdf'
-          : existing.source_type === 'md' ? '.md'
-          : existing.source_type === 'txt' ? '.txt' : '.bin';
-        const key = `documents/${docId}/original${ext}`;
-        await env.BUCKET.put(key, req.body, {
-          httpMetadata: { contentType: req.headers.get('content-type') || 'application/octet-stream' },
-        });
-        await env.DB.prepare('UPDATE documents SET r2_key = ?, updated_at = ? WHERE id = ?')
-          .bind(key, now, docId)
-          .run();
-        return json({ stored: true, key });
-      }
 
       if (sub === 'toggle' && method === 'PATCH') {
         await env.DB.prepare('UPDATE documents SET is_active = ?, updated_at = ? WHERE id = ?')
@@ -503,13 +511,6 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
           env.DB.prepare('DELETE FROM drug_entries WHERE document_id = ?').bind(docId),
           env.DB.prepare('DELETE FROM documents WHERE id = ?').bind(docId),
         ]);
-        if (existing.r2_key) {
-          try {
-            await env.BUCKET.delete(existing.r2_key);
-          } catch (err) {
-            console.warn('R2 delete failed:', err);
-          }
-        }
         return json({ deleted: true, summary: await summaryWithIndexing(env) });
       }
     }

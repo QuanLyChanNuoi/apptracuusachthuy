@@ -19,12 +19,6 @@
       "migrations_dir": "migrations"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "BUCKET",
-      "bucket_name": "tra-cuu-sach-files"
-    }
-  ],
   "vars": {
     // Project ID Firebase (cau hinh cong khai, giong firebase-applet-config.json)
     "FIREBASE_PROJECT_ID": "cryptic-utility-nlhpf",
