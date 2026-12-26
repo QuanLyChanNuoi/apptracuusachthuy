@@ -15,7 +15,7 @@
       "binding": "DB",
       "database_name": "tra-cuu-sach-db",
       // Thay bang database_id that sau khi chay: npx wrangler d1 create tra-cuu-sach-db
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "37e0551e-dd51-44e3-83b0-f6eef4223ca6",
       "migrations_dir": "migrations"
     }
   ],
