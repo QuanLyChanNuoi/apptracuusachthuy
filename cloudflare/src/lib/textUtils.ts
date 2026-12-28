@@ -32,7 +32,12 @@ export interface TextChunk {
  * Cat van ban thanh cac doan ~1100 ky tu, chong lan 160 ky tu (giong ban Node).
  * pages: neu co (PDF), moi phan tu la van ban 1 trang; giu pageStart cho trich dan.
  */
-export function chunkPages(pages: string[], maxChars = 1100, overlapChars = 160): TextChunk[] {
+export function chunkPages(
+  pages: string[],
+  startPage = 1,
+  maxChars = 1100,
+  overlapChars = 160
+): TextChunk[] {
   const chunks: TextChunk[] = [];
   let buffer = '';
   let bufferPage: number | undefined;
@@ -49,7 +54,7 @@ export function chunkPages(pages: string[], maxChars = 1100, overlapChars = 160)
   };
 
   pages.forEach((rawPage, pageIdx) => {
-    const pageNo = pages.length > 1 ? pageIdx + 1 : undefined;
+    const pageNo = startPage + pageIdx;
     const cleaned = cleanExtractedText(rawPage);
     if (!cleaned) return;
     const paragraphs = cleaned.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);

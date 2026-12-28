@@ -43,6 +43,74 @@ export function detectFileType(file: File): 'pdf' | 'txt' | 'md' | null {
   return null;
 }
 
+/** So trang moi phan khi tu dong tach sach lon de boc chu. */
+export const PDF_PAGES_PER_PART = 200;
+
+/**
+ * Boc van ban PDF theo tung phan (tu dong tach sach lon, admin khong phai
+ * tach thu cong): moi phan 200 trang boc xong cat doan ngay roi giai phong
+ * bo nho, tranh dung tab voi sach gan 100 MB.
+ */
+export async function extractPdfInParts(
+  file: File,
+  onProgress: ((p: IngestProgress) => void) | undefined,
+  onPart: (chunks: TextChunk[], partCharCount: number) => void
+): Promise<{ pageCount: number; charCount: number }> {
+  const pdfjs = await import('pdfjs-dist');
+  const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+  pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+
+  const data = new Uint8Array(await file.arrayBuffer());
+  let pdf;
+  try {
+    pdf = await pdfjs.getDocument({ data }).promise;
+  } catch {
+    throw new Error(
+      'Không mở được tệp PDF này (tệp có thể bị hỏng hoặc có mật khẩu). Vui lòng kiểm tra lại tệp.'
+    );
+  }
+  const totalParts = Math.ceil(pdf.numPages / PDF_PAGES_PER_PART);
+  let charCount = 0;
+  for (let part = 0; part < totalParts; part++) {
+    const start = part * PDF_PAGES_PER_PART + 1;
+    const end = Math.min(pdf.numPages, start + PDF_PAGES_PER_PART - 1);
+    const pages: string[] = [];
+    for (let i = start; i <= end; i++) {
+      const page = await pdf.getPage(i);
+      const textContent = await page.getTextContent();
+      let text = '';
+      let lastY: number | null = null;
+      for (const item of textContent.items) {
+        if (!('str' in item)) continue;
+        const y = Array.isArray(item.transform) ? item.transform[5] : null;
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) text += '\n';
+        text += item.str;
+        if (item.hasEOL) text += '\n';
+        else text += ' ';
+        lastY = y;
+      }
+      pages.push(cleanExtractedText(text));
+      page.cleanup();
+    }
+    const partChars = pages.reduce((sum, p) => sum + p.length, 0);
+    charCount += partChars;
+    onPart(chunkPages(pages, start), partChars);
+    onProgress?.({
+      stage: 'extract',
+      message:
+        totalParts > 1
+          ? `Sách lớn: hệ thống tự tách ${totalParts} phần, đã bóc phần ${part + 1}/${totalParts} (trang ${start}–${end}/${pdf.numPages})…`
+          : `Đang bóc văn bản từ PDF: trang ${end}/${pdf.numPages}…`,
+      percent: Math.round((end / pdf.numPages) * 40),
+    });
+    // Nhuong CPU cho giao dien giua cac phan, tranh dung tab.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  const pageCount = pdf.numPages;
+  await pdf.destroy();
+  return { pageCount, charCount };
+}
+
 /** Boc van ban tung trang tu PDF ngay trong trinh duyet. */
 export async function extractPdfPages(
   file: File,
@@ -160,10 +228,13 @@ export async function ingestDocument(params: IngestParams): Promise<{
     }
     onProgress?.({ stage: 'extract', message: 'Đang đọc tệp…', percent: 3 });
     if (detected === 'pdf') {
-      const pages = await extractPdfPages(file, onProgress);
-      pageCount = pages.length;
-      charCount = pages.reduce((sum, p) => sum + p.length, 0);
-      chunks = chunkPages(pages);
+      // Sach lon duoc he thong tu tach tung phan 200 trang de boc chu,
+      // admin chi can chon mot tep duy nhat, khong tach thu cong.
+      const result = await extractPdfInParts(file, onProgress, (partChunks) => {
+        for (const c of partChunks) chunks.push({ ...c, index: chunks.length });
+      });
+      pageCount = result.pageCount;
+      charCount = result.charCount;
     } else {
       const text = cleanExtractedText(await file.text());
       charCount = text.length;
