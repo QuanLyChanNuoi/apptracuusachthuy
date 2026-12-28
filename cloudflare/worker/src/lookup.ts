@@ -334,7 +334,7 @@ async function callGroqModel(env: Env, prompt: string, model: string): Promise<M
           },
         ],
         response_format: { type: 'json_object' },
-        max_tokens: 2500,
+        max_tokens: 2000,
         temperature: 0.2,
       }),
     });
@@ -388,11 +388,11 @@ async function runGroundedSynthesis(
   const prompt = `${scopeNotes.length > 0 ? scopeNotes.join('\n') + '\n\n' : ''}CÂU HỎI CỦA NGƯỜI DÙNG:\n${question}\n\nDỮ LIỆU TỪ SÁCH/TÀI LIỆU ĐƯỢC CUNG CẤP:\n${formatPassagesContext(passages)}`;
   // Groq Free tran 8000 token/phut: gui ban gon (toi da 5 doan, cat ngan)
   // de khong bi 413; Gemini/Workers AI van nhan ban day du.
-  const groqPassages = passages.slice(0, 5).map((p) => ({
+  const groqPassages = passages.slice(0, 4).map((p) => ({
     ...p,
-    content: p.content.slice(0, 1100),
-    prevTail: p.prevTail?.slice(-200),
-    nextHead: p.nextHead?.slice(0, 200),
+    content: p.content.slice(0, 850),
+    prevTail: p.prevTail?.slice(-150),
+    nextHead: p.nextHead?.slice(0, 150),
   }));
   const groqPrompt = `${scopeNotes.length > 0 ? scopeNotes.join('\n') + '\n\n' : ''}CÂU HỎI CỦA NGƯỜI DÙNG:\n${question}\n\nDỮ LIỆU TỪ SÁCH/TÀI LIỆU ĐƯỢC CUNG CẤP:\n${formatPassagesContext(groqPassages)}`;
 
@@ -537,6 +537,7 @@ async function commitLookup(
   structuredJson: string | null
 ): Promise<{ status: LookupStatus; answer: string; structuredJson: string | null; totalLookups: number }> {
   const now = new Date().toISOString();
+  try {
   // INSERT OR IGNORE truoc; chi tang bo dem khi dong nay thuc su duoc chen
   // (requestId trung do retry se khong dem lai).
   const inserted = await env.DB.prepare(
@@ -562,6 +563,18 @@ async function commitLookup(
     structuredJson: existing?.structured_json ?? structuredJson,
     totalLookups: await getTotalLookups(env.DB),
   };
+  } catch (err) {
+    // Cham han muc ghi D1 trong ngay: van tra ket qua tra cuu, chi khong
+    // luu lich su/dem luot. Tra cuu khong duoc chet vi viec ghi phu nay.
+    console.warn('commitLookup skipped:', err instanceof Error ? err.message : err);
+    let totalLookups = 0;
+    try {
+      totalLookups = await getTotalLookups(env.DB);
+    } catch {
+      totalLookups = 0;
+    }
+    return { status, answer, structuredJson, totalLookups };
+  }
 }
 
 export async function processPublicLookup(
