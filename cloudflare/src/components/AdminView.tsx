@@ -914,7 +914,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
               bên dưới. Không tự nạp vào kho — duyệt xong mới xử lý nạp.
             </p>
           </div>
-          {sourceSchedule ? (
+          {sourceSchedule && (
             <div className="flex flex-wrap items-end gap-3">
               <label className="flex items-center gap-2 text-sm text-slate-700 pb-2">
                 <input
