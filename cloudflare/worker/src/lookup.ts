@@ -279,6 +279,17 @@ async function callGeminiOnce(
 }
 
 let primaryCooldownUntilMs = 0;
+// Gemini tu choi vi vi tri/qua tai thi nghi ca hai model 10 phut,
+// di thang AI du phong de khoi cho tung luot tra cuu.
+let geminiCooldownUntilMs = 0;
+function noteGeminiFailure(err: unknown) {
+  if (
+    err instanceof GeminiError &&
+    (err.status === 429 || err.status === 503 || /location is not supported/i.test(err.message))
+  ) {
+    geminiCooldownUntilMs = Date.now() + 10 * 60 * 1000;
+  }
+}
 
 // Du phong Workers AI (Free) khi Gemini tu choi vi vi tri may chu
 // ("User location is not supported") hoac qua tai. Cung prompt/JSON nhu Gemini.
@@ -319,22 +330,24 @@ async function runGroundedSynthesis(
   let parsed: ModelLookupJson | null = null;
   let lastError: unknown = null;
 
-  if (Date.now() >= primaryCooldownUntilMs) {
+  if (Date.now() >= primaryCooldownUntilMs && Date.now() >= geminiCooldownUntilMs) {
     try {
-      parsed = await callGeminiOnce(env, primaryModel, prompt, 15000);
+      parsed = await callGeminiOnce(env, primaryModel, prompt, 8000);
     } catch (err) {
       lastError = err;
       if (err instanceof GeminiError && err.status === 429) {
         primaryCooldownUntilMs = Date.now() + 10 * 60 * 1000;
       }
+      noteGeminiFailure(err);
       console.warn('Primary model failed, switching to fallback:', err instanceof Error ? err.message : err);
     }
   }
-  if (!parsed && fallbackModel !== primaryModel) {
+  if (!parsed && fallbackModel !== primaryModel && Date.now() >= geminiCooldownUntilMs) {
     try {
-      parsed = await callGeminiOnce(env, fallbackModel, prompt, 15000);
+      parsed = await callGeminiOnce(env, fallbackModel, prompt, 8000);
     } catch (err) {
       lastError = err;
+      noteGeminiFailure(err);
     }
   }
   if (!parsed && env.AI) {
@@ -514,7 +527,7 @@ export async function processPublicLookup(
 
   // Chuyen khao thuoc can nhieu doan hon de du cac muc (co che, chi dinh,
   // lieu tung loai, chong chi dinh, tuong tac...) nhu ban mau.
-  const passageLimit = options?.lookupFocus === 'drug' ? 12 : 8;
+  const passageLimit = options?.lookupFocus === 'drug' ? 8 : 6;
   const passages = await searchRelevantPassages(env.DB, question, passageLimit, { ...options, extraTerms });
 
   const synthesis = env.GEMINI_API_KEY
