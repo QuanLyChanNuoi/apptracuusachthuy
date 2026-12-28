@@ -574,8 +574,18 @@ export default {
         for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
         return res;
       } catch (err) {
-        console.error('Worker API error:', err);
-        return json({ error: 'Đã xảy ra lỗi hệ thống.' }, 500, cors);
+        console.error('Worker API error:', err instanceof Error ? err.message : err, err);
+        const msg = err instanceof Error ? err.message : '';
+        const isQuota = /quota|limit|exceeded|too many|rows written/i.test(msg);
+        return json(
+          {
+            error: isQuota
+              ? 'Kho dữ liệu miễn phí đã chạm giới hạn ghi trong ngày (nạp nhiều sách lớn liên tiếp). Vui lòng chờ hạn mức hồi lại (khoảng 7 giờ sáng giờ Việt Nam) rồi nạp/xóa tiếp; dữ liệu đã nạp vẫn an toàn.'
+              : 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau ít phút.',
+          },
+          500,
+          cors
+        );
       }
     }
     // Giao dien tinh + SPA fallback (cau hinh assets trong wrangler.jsonc).
