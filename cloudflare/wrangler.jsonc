@@ -31,5 +31,7 @@
     "GEMINI_MODEL": "gemini-flash-latest",
     "GEMINI_FALLBACK_MODEL": "gemini-flash-lite-latest"
   },
+  // Workers AI Free lam du phong khi Gemini loi vi tri/qua tai.
+  "ai": { "binding": "AI" },
   "observability": { "enabled": true }
 }

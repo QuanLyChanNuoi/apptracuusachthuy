@@ -1,6 +1,8 @@
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
+  // Workers AI (goi Free) lam du phong khi Gemini loi vi tri/qua tai.
+  AI?: Ai;
   FIREBASE_PROJECT_ID: string;
   GEMINI_MODEL?: string;
   GEMINI_FALLBACK_MODEL?: string;

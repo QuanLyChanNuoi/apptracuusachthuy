@@ -280,6 +280,26 @@ async function callGeminiOnce(
 
 let primaryCooldownUntilMs = 0;
 
+// Du phong Workers AI (Free) khi Gemini tu choi vi vi tri may chu
+// ("User location is not supported") hoac qua tai. Cung prompt/JSON nhu Gemini.
+async function callWorkersAiOnce(env: Env, prompt: string): Promise<ModelLookupJson> {
+  if (!env.AI) throw new Error('Workers AI binding missing');
+  const result = (await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast' as never, {
+    messages: [
+      { role: 'system', content: SYSTEM_INSTRUCTION },
+      {
+        role: 'user',
+        content: `${prompt}\n\nChi tra ve mot doi tuong JSON hop le theo dung cau truc da mo ta, khong kem giai thich ngoai JSON.`,
+      },
+    ],
+    max_tokens: 4096,
+    temperature: 0.2,
+  } as never)) as { response?: string };
+  const text = (result.response ?? '').trim();
+  if (!text) throw new Error('Empty Workers AI response');
+  return parseModelJson(text);
+}
+
 async function runGroundedSynthesis(
   env: Env,
   question: string,
@@ -301,7 +321,7 @@ async function runGroundedSynthesis(
 
   if (Date.now() >= primaryCooldownUntilMs) {
     try {
-      parsed = await callGeminiOnce(env, primaryModel, prompt, 25000);
+      parsed = await callGeminiOnce(env, primaryModel, prompt, 15000);
     } catch (err) {
       lastError = err;
       if (err instanceof GeminiError && err.status === 429) {
@@ -312,9 +332,17 @@ async function runGroundedSynthesis(
   }
   if (!parsed && fallbackModel !== primaryModel) {
     try {
-      parsed = await callGeminiOnce(env, fallbackModel, prompt, 25000);
+      parsed = await callGeminiOnce(env, fallbackModel, prompt, 15000);
     } catch (err) {
       lastError = err;
+    }
+  }
+  if (!parsed && env.AI) {
+    try {
+      parsed = await callWorkersAiOnce(env, prompt);
+    } catch (err) {
+      lastError = err;
+      console.warn('Workers AI fallback failed:', err instanceof Error ? err.message : err);
     }
   }
   if (!parsed) {
