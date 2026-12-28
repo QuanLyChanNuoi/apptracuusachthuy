@@ -1,0 +1,51 @@
+name: Deploy GitHub Pages
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["cloudflare/**", ".github/workflows/deploy-pages.yml"]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source zip
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fL -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-GitHub-Api-Version: 2022-11-28" "https://api.github.com/repos/${{ github.repository }}/zipball/main" -o source.zip
+          mkdir -p _src
+          unzip -q source.zip -d _src
+          cp -a _src/*/. .
+          rm -rf _src source.zip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install and build web app for Pages subpath
+        working-directory: cloudflare
+        env:
+          VITE_API_BASE_URL: https://tra-cuu-sach-thu-y.qlcn.workers.dev
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build -- --base=/apptracuusachthuy/
+          cp dist/index.html dist/404.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: cloudflare/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
