@@ -295,7 +295,7 @@ function noteGeminiFailure(err: unknown) {
 // ("User location is not supported") hoac qua tai. Cung prompt/JSON nhu Gemini.
 async function callWorkersAiOnce(env: Env, prompt: string): Promise<ModelLookupJson> {
   if (!env.AI) throw new Error('Workers AI binding missing');
-  const result = (await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast' as never, {
+  const result = (await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast' as never, {
     messages: [
       { role: 'system', content: SYSTEM_INSTRUCTION },
       {
@@ -330,32 +330,34 @@ async function runGroundedSynthesis(
   let parsed: ModelLookupJson | null = null;
   let lastError: unknown = null;
 
+  // Chay song song Gemini + Workers AI, lay ket qua thanh cong dau tien
+  // de rut ngan thoi gian cho (truoc day noi tiep nhau mat 20-30 giay).
+  const attempts: Array<Promise<ModelLookupJson>> = [];
   if (Date.now() >= primaryCooldownUntilMs && Date.now() >= geminiCooldownUntilMs) {
+    attempts.push(
+      callGeminiOnce(env, primaryModel, prompt, 20000).catch((err) => {
+        if (err instanceof GeminiError && err.status === 429) {
+          primaryCooldownUntilMs = Date.now() + 10 * 60 * 1000;
+        }
+        noteGeminiFailure(err);
+        throw err;
+      })
+    );
+  }
+  if (env.AI) attempts.push(callWorkersAiOnce(env, prompt));
+  if (attempts.length > 0) {
     try {
-      parsed = await callGeminiOnce(env, primaryModel, prompt, 8000);
+      parsed = await Promise.any(attempts);
     } catch (err) {
-      lastError = err;
-      if (err instanceof GeminiError && err.status === 429) {
-        primaryCooldownUntilMs = Date.now() + 10 * 60 * 1000;
-      }
-      noteGeminiFailure(err);
-      console.warn('Primary model failed, switching to fallback:', err instanceof Error ? err.message : err);
+      lastError = err instanceof AggregateError ? err.errors[0] : err;
     }
   }
   if (!parsed && fallbackModel !== primaryModel && Date.now() >= geminiCooldownUntilMs) {
     try {
-      parsed = await callGeminiOnce(env, fallbackModel, prompt, 8000);
+      parsed = await callGeminiOnce(env, fallbackModel, prompt, 15000);
     } catch (err) {
       lastError = err;
       noteGeminiFailure(err);
-    }
-  }
-  if (!parsed && env.AI) {
-    try {
-      parsed = await callWorkersAiOnce(env, prompt);
-    } catch (err) {
-      lastError = err;
-      console.warn('Workers AI fallback failed:', err instanceof Error ? err.message : err);
     }
   }
   // Tim thay nhung thieu du lieu cau truc (the chuyen khao/bang lieu):
