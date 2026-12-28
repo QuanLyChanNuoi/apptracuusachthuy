@@ -135,3 +135,10 @@ Tên model nằm trong `wrangler.jsonc` (`GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`
 - Tệp gốc không lưu trên máy chủ/Cloudflare mà lưu vào **Google Drive của quản trị** (thư mục `TraCuuSachThuY`), tải thẳng từ trình duyệt quản trị lên Drive; máy chủ chỉ giữ đường dẫn tới tệp. Xóa tài liệu trong app không xóa tệp trên Drive.
 - Toàn văn sách không lưu thành 1 cục trong cơ sở dữ liệu (giới hạn 1 MB/dòng của D1) mà dựng lại từ các đoạn khi admin mở sửa — sách rất dày mở sửa sẽ chậm hơn bản cũ.
 - Chấm điểm đoạn sách và gợi ý thuốc giữ nguyên logic chính, nhưng tập ứng viên được lọc bằng SQL trước cho nhẹ CPU; trường hợp hiếm có thể khác bản cũ đôi chút.
+
+## Bản cài đặt Android / PC / iPhone và địa chỉ GitHub
+
+- Web: https://tra-cuu-sach-thu-y.qlcn.workers.dev và https://quanlychannuoi.github.io/apptracuusachthuy/ (GitHub Pages, gọi API về Cloudflare).
+- Android: tải APK tại https://github.com/QuanLyChanNuoi/apptracuusachthuy/releases/download/app-latest/TraCuuSachThuY-Android.apk rồi mở file để cài (nếu máy hỏi, cho phép cài ứng dụng từ trình duyệt/tệp).
+- PC Windows: tải https://github.com/QuanLyChanNuoi/apptracuusachthuy/releases/download/app-latest/TraCuuSachThuY-Setup.exe, chạy để cài, biểu tượng "Tra cứu sách thú y" xuất hiện trên Desktop.
+- iPhone/iPad (không có bản IPA vì cần tài khoản Apple trả phí): mở địa chỉ web bằng **Safari**, bấm nút **Chia sẻ**, chọn **Thêm vào MH chính**, bấm **Thêm**. Biểu tượng app xuất hiện như ứng dụng thường.

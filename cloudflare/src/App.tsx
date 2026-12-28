@@ -11,7 +11,7 @@ type AppTab = 'protocol' | 'drug' | 'admin';
 
 function resolveInitialTab(): AppTab {
   if (typeof window !== 'undefined') {
-    if (window.location.pathname === '/admin') {
+    if (window.location.pathname.endsWith('/admin')) {
       return 'admin';
     }
     const params = new URLSearchParams(window.location.search);
@@ -27,6 +27,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>(() => resolveInitialTab());
   const [totalLookups, setTotalLookups] = useState<number | null>(null);
   const [statsError, setStatsError] = useState(false);
+  const [showIosGuide, setShowIosGuide] = useState(false);
 
   const loadStats = useCallback(async () => {
     if (isMissingNativeApiBaseUrl()) {
@@ -64,8 +65,9 @@ export default function App() {
   const switchTab = (next: AppTab) => {
     setActiveTab(next);
     if (typeof window !== 'undefined') {
+      const base = import.meta.env.BASE_URL;
       const targetUrl =
-        next === 'admin' ? '/admin' : next === 'drug' ? '/?tab=thuoc' : '/?tab=phacdo';
+        next === 'admin' ? `${base}admin` : next === 'drug' ? `${base}?tab=thuoc` : `${base}?tab=phacdo`;
       const currentUrl = window.location.pathname + window.location.search;
       if (currentUrl !== targetUrl) {
         window.history.pushState(null, '', targetUrl);
@@ -170,6 +172,37 @@ export default function App() {
           )}
           {activeTab === 'admin' && <AdminView onTotalLookupsChange={setTotalLookups} />}
         </main>
+
+
+        <footer className="max-w-6xl w-full mx-auto px-3.5 sm:px-6 pt-6 pb-24 md:pb-8 text-center text-xs text-slate-500">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <a
+              href="https://github.com/QuanLyChanNuoi/apptracuusachthuy/releases/download/app-latest/TraCuuSachThuY-Android.apk"
+              className="font-medium text-[#0F766E] hover:underline"
+            >
+              Tải APK Android
+            </a>
+            <a
+              href="https://github.com/QuanLyChanNuoi/apptracuusachthuy/releases/download/app-latest/TraCuuSachThuY-Setup.exe"
+              className="font-medium text-[#0F766E] hover:underline"
+            >
+              Tải bản PC
+            </a>
+            <button
+              type="button"
+              onClick={() => setShowIosGuide((v) => !v)}
+              className="font-medium text-[#0F766E] hover:underline cursor-pointer"
+            >
+              Cài iPhone
+            </button>
+          </div>
+          {showIosGuide && (
+            <p className="mt-2">
+              Trên iPhone: mở trang này bằng Safari, bấm nút Chia sẻ, chọn
+              &ldquo;Thêm vào MH chính&rdquo; rồi bấm Thêm.
+            </p>
+          )}
+        </footer>
 
         {/* Mobile Easy-Touch Bottom Navigation with Android Gesture Safe Area */}
         <nav

@@ -1,15 +1,16 @@
 // Service Worker chỉ lưu bộ nhớ đệm giao diện tĩnh (app shell).
 // TUYỆT ĐỐI KHÔNG lưu trữ dữ liệu sách/tài liệu, kho lưu trữ hoặc phản hồi /api/*.
-const SHELL_CACHE = 'tracuu-shell-v1';
+const SHELL_CACHE = 'tracuu-shell-v2';
+const BASE = new URL(self.registration.scope).pathname;
 const SHELL_ASSETS = [
-  '/',
-  '/manifest.webmanifest',
-  '/icon.svg',
-  '/apple-touch-icon.png',
-  '/icons/icon-192x192.png',
-  '/icons/icon-512x512.png',
-  '/icons/icon-maskable-192x192.png',
-  '/icons/icon-maskable-512x512.png',
+  BASE,
+  BASE + 'manifest.webmanifest',
+  BASE + 'icon.svg',
+  BASE + 'apple-touch-icon.png',
+  BASE + 'icons/icon-192x192.png',
+  BASE + 'icons/icon-512x512.png',
+  BASE + 'icons/icon-maskable-192x192.png',
+  BASE + 'icons/icon-maskable-512x512.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -36,7 +37,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Không bao giờ lưu bộ nhớ đệm các API tra cứu, thống kê hoặc quản trị
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin')) {
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith(BASE + 'admin')) {
     return;
   }
 
@@ -44,7 +45,7 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request).catch(async () => {
-        const cached = await caches.match('/');
+        const cached = await caches.match(BASE);
         return cached || Response.error();
       })
     );
@@ -53,11 +54,11 @@ self.addEventListener('fetch', (event) => {
 
   // Tài nguyên tĩnh (biểu tượng, tệp bundle giao diện): cache-first có cập nhật nền
   const isStaticAsset =
-    url.pathname.startsWith('/icons/') ||
-    url.pathname.startsWith('/assets/') ||
-    url.pathname === '/manifest.webmanifest' ||
-    url.pathname === '/icon.svg' ||
-    url.pathname === '/apple-touch-icon.png';
+    url.pathname.startsWith(BASE + 'icons/') ||
+    url.pathname.startsWith(BASE + 'assets/') ||
+    url.pathname === BASE + 'manifest.webmanifest' ||
+    url.pathname === BASE + 'icon.svg' ||
+    url.pathname === BASE + 'apple-touch-icon.png';
 
   if (isStaticAsset) {
     event.respondWith(
