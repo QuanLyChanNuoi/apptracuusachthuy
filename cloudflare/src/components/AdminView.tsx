@@ -39,7 +39,9 @@ interface AdminDocMeta {
 }
 
 interface AdminDocDetail extends AdminDocMeta {
-  content: string;
+  // Chi tai noi dung khi tai lieu nho; sach lon (hang trieu ky tu) khong
+  // dua vao o soan thao de tranh treo trinh duyet khi doi ten.
+  content: string | null;
 }
 
 interface KnowledgeSummary {
@@ -303,13 +305,22 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
     }
   };
 
-  const handleOpenEdit = async (docId: string) => {
+  const handleOpenEdit = async (docMeta: AdminDocMeta) => {
     if (!firebaseUser) return;
-    setLoadingEditId(docId);
     setFeedback(null);
+    setEditTitle(docMeta.title);
+    setEditFile(null);
+    // Sach lon: mo ngay bang thong tin da co, khong tai toan van (treo may).
+    // Chi tai noi dung de sua truc tiep khi tai lieu nho.
+    if (docMeta.charCount > 150000) {
+      setEditingDoc({ ...docMeta, content: null });
+      setEditContent('');
+      return;
+    }
+    setLoadingEditId(docMeta.id);
     try {
       const headers = await getBearerHeaders(firebaseUser);
-      const res = await fetch(apiUrl(`/api/admin/documents/${encodeURIComponent(docId)}`), { headers });
+      const res = await fetch(apiUrl(`/api/admin/documents/${encodeURIComponent(docMeta.id)}`), { headers });
       const data = (await res.json()) as { document?: AdminDocDetail; error?: string };
       if (!res.ok || !data.document) {
         setFeedback({ type: 'error', message: data.error || 'Không thể mở nội dung tài liệu.' });
@@ -317,8 +328,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
       }
       setEditingDoc(data.document);
       setEditTitle(data.document.title);
-      setEditContent(data.document.content);
-      setEditFile(null);
+      setEditContent(data.document.content ?? '');
     } catch {
       setFeedback({ type: 'error', message: 'Không thể tải nội dung tài liệu.' });
     } finally {
@@ -337,7 +347,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
       const headers = await getBearerHeaders(firebaseUser);
       let data: { document?: AdminDocMeta; summary?: KnowledgeSummary; error?: string; driveWarning?: string };
 
-      if (editFile || editContent.trim() !== editingDoc.content.trim()) {
+      if (editFile || (editingDoc.content !== null && editContent.trim() !== editingDoc.content.trim())) {
         // Thay noi dung: boc/cat doan trong trinh duyet, gui theo lo (giong luc them moi).
         data = await ingestDocument({
           headers,
@@ -925,7 +935,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => void handleOpenEdit(docMeta.id)}
+                                onClick={() => void handleOpenEdit(docMeta)}
                                 title="Chỉnh sửa nội dung"
                                 className="p-2 rounded-md text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
                               >
@@ -1018,7 +1028,15 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
                 />
               </div>
 
-              {!editFile && (
+              {!editFile && editingDoc.content === null && (
+                <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3.5">
+                  Tài liệu lớn ({new Intl.NumberFormat('vi-VN').format(editingDoc.charCount)} ký tự) nên
+                  không mở toàn văn để sửa trực tiếp. Nguyễn vẫn đổi tên tài liệu ở trên, hoặc chọn tệp
+                  mới để thay thế nội dung.
+                </p>
+              )}
+
+              {!editFile && editingDoc.content !== null && (
                 <div>
                   <label htmlFor="edit-content" className="block text-sm font-medium text-slate-800">
                     Nội dung văn bản (áp dụng ngay sau khi lưu)
