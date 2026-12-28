@@ -54,8 +54,42 @@ export async function ensureSourceTables(db: D1Database): Promise<void> {
   }
 }
 
-// Dich tieu de tai lieu sang tieng Viet de admin tien tra cuu (Workers AI Free).
+// Dich tieu de tai lieu sang tieng Viet de admin tien tra cuu.
+// Uu tien Groq (Workers AI co the het han muc ngay), du phong Workers AI.
 async function translateTitleVi(env: Env, title: string): Promise<string | null> {
+  if (env.GROQ_API_KEY) {
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.GROQ_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model: 'llama-3.1-8b-instant',
+          messages: [
+            {
+              role: 'system',
+              content:
+                'Dich tieu de tai lieu thu y sau sang tieng Viet ngan gon, giu nguyen ten thuoc/hoat chat va ten rieng. Chi tra ve ban dich, khong giai thich.',
+            },
+            { role: 'user', content: title },
+          ],
+          max_tokens: 200,
+          temperature: 0.2,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const text = data.choices?.[0]?.message?.content?.trim();
+        if (text) return text.slice(0, 500);
+      }
+    } catch {
+      // Thu Workers AI ben duoi.
+    }
+  }
   if (!env.AI) return null;
   try {
     const res = (await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
@@ -181,6 +215,33 @@ export async function checkOpenSources(env: Env): Promise<{ added: number; check
     .bind(new Date().toISOString())
     .run();
   return { added, checked };
+}
+
+/** Dich bo sung cac de xuat cu chua co ban dich tieng Viet (toi da 15/lan). */
+export async function backfillProposalTranslations(env: Env): Promise<number> {
+  await ensureSourceTables(env.DB);
+  const { results } = await env.DB
+    .prepare(
+      `SELECT id, title FROM source_proposals
+       WHERE title_vi IS NULL OR title_vi = '' ORDER BY created_at DESC LIMIT 15`
+    )
+    .all<{ id: string; title: string }>();
+  let done = 0;
+  for (const row of results ?? []) {
+    const vi = await translateTitleVi(env, row.title);
+    if (!vi) continue;
+    try {
+      await env.DB
+        .prepare('UPDATE source_proposals SET title_vi = ? WHERE id = ?')
+        .bind(vi, row.id)
+        .run();
+      done++;
+    } catch {
+      // Cham han muc ghi D1: dung, lan sau dich tiep.
+      break;
+    }
+  }
+  return done;
 }
 
 export async function listSourceProposals(db: D1Database) {

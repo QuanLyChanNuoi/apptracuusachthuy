@@ -18,6 +18,7 @@ import {
 } from './db';
 import { LookupServiceError, processPublicLookup } from './lookup';
 import {
+  backfillProposalTranslations,
   checkOpenSources,
   getSourceSchedule,
   listSourceProposals,
@@ -245,6 +246,8 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
     }
 
     if (path === '/api/admin/source-schedule' && method === 'GET') {
+      // Dich bo sung tieu de cu chua co ban dich tieng Viet.
+      await backfillProposalTranslations(env).catch(() => 0);
       return json({
         schedule: await getSourceSchedule(env.DB),
         proposals: await listSourceProposals(env.DB),
