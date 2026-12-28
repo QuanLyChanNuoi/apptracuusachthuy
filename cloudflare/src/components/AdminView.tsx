@@ -925,7 +925,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
             </div>
           ))}
           <p className="text-xs text-slate-500">
-            Trước khi nạp: PDF có lớp chữ, dưới 100 MB/file (sách lớn tách chương), ghi đúng tên sách và năm;
+            Trước khi nạp: PDF có lớp chữ, sách lớn hệ thống tự tách từng phần khi nạp, ghi đúng tên sách và năm;
             nạp xong tra thử 2–3 thuốc/bệnh mẫu và đối chiếu số trang nguồn.
           </p>
         </section>
@@ -1150,7 +1150,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
             {inputMode === 'file' ? (
               <div>
                 <label htmlFor="doc-file" className="block text-sm font-medium text-slate-800">
-                  Chọn tệp tài liệu (tối đa 100 MB)
+                  Chọn tệp tài liệu (sách lớn hệ thống tự tách khi nạp)
                 </label>
                 <div className="mt-1.5 border border-dashed border-slate-300 rounded-xl p-6 text-center bg-slate-50/50">
                   <Upload className="w-6 h-6 text-slate-400 mx-auto" />

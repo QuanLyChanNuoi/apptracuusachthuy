@@ -31,7 +31,9 @@ export interface IngestResultDoc {
   updatedAt: string;
 }
 
-const MAX_FILE_BYTES = 100 * 1024 * 1024;
+// Sach tren 100 MB duoc he thong tu tach: doc file theo tung khuc (range)
+// va boc chu tung phan 200 trang, khong nap ca file vao bo nho trinh duyet.
+const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 const CHUNKS_PER_BATCH = 40;
 const DRUGS_PER_BATCH = 150;
 
@@ -60,10 +62,27 @@ export async function extractPdfInParts(
   const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
-  const data = new Uint8Array(await file.arrayBuffer());
   let pdf;
   try {
-    pdf = await pdfjs.getDocument({ data }).promise;
+    if (file.size > 100 * 1024 * 1024) {
+      // File lon: doc theo tung khuc tu dia, khong nap ca file vao RAM.
+      class FileRangeTransport extends pdfjs.PDFDataRangeTransport {
+        constructor(private blob: File) {
+          super(blob.size, null, false, blob.name);
+        }
+        override requestDataRange(begin: number, end: number): void {
+          void this.blob
+            .slice(begin, end)
+            .arrayBuffer()
+            .then((buf) => this.onDataRange(begin, new Uint8Array(buf)))
+            .catch(() => this.onDataRange(begin, null));
+        }
+      }
+      pdf = await pdfjs.getDocument({ range: new FileRangeTransport(file), rangeChunkSize: 1024 * 1024 }).promise;
+    } else {
+      const data = new Uint8Array(await file.arrayBuffer());
+      pdf = await pdfjs.getDocument({ data }).promise;
+    }
   } catch {
     throw new Error(
       'Không mở được tệp PDF này (tệp có thể bị hỏng hoặc có mật khẩu). Vui lòng kiểm tra lại tệp.'
@@ -203,7 +222,7 @@ export async function ingestDocument(params: IngestParams): Promise<{
   if (params.file) {
     const file = params.file;
     if (file.size > MAX_FILE_BYTES) {
-      throw new Error('Tệp tải lên vượt quá giới hạn 100 MB.');
+      throw new Error('Tệp tải lên vượt quá giới hạn 1 GB.');
     }
     const detected = detectFileType(file);
     if (!detected) {
