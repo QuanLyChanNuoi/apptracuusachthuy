@@ -372,9 +372,18 @@ async function runGroundedSynthesis(
   let parsed: ModelLookupJson | null = null;
   let lastError: unknown = null;
 
+  // Thu tu AI: Groq (nhanh nhat) -> Gemini -> Workers AI.
+  if (env.GROQ_API_KEY) {
+    try {
+      parsed = await callGroqOnce(env, prompt);
+    } catch (err) {
+      lastError = err;
+      console.warn('Groq failed:', err instanceof Error ? err.message : err);
+    }
+  }
   // Gemini truoc (nhanh khi dung duoc); loi vi tri/qua tai thi nghi
   // 10 phut va di thang AI du phong, khong cho noi tiep tung model.
-  if (Date.now() >= primaryCooldownUntilMs && Date.now() >= geminiCooldownUntilMs) {
+  if (!parsed && Date.now() >= primaryCooldownUntilMs && Date.now() >= geminiCooldownUntilMs) {
     try {
       parsed = await callGeminiOnce(env, primaryModel, prompt, 12000);
     } catch (err) {
@@ -384,14 +393,6 @@ async function runGroundedSynthesis(
       }
       noteGeminiFailure(err);
       console.warn('Primary model failed:', err instanceof Error ? err.message : err);
-    }
-  }
-  if (!parsed && env.GROQ_API_KEY) {
-    try {
-      parsed = await callGroqOnce(env, prompt);
-    } catch (err) {
-      lastError = err;
-      console.warn('Groq failed:', err instanceof Error ? err.message : err);
     }
   }
   if (!parsed && env.AI) {
