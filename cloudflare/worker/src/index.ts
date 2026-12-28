@@ -17,6 +17,14 @@ import {
   type SourceType,
 } from './db';
 import { LookupServiceError, processPublicLookup } from './lookup';
+import {
+  checkOpenSources,
+  getSourceSchedule,
+  listSourceProposals,
+  runScheduledSourceCheck,
+  setProposalStatus,
+  updateSourceSchedule,
+} from './sources';
 import { chunkText, cleanExtractedText } from '../../src/lib/textUtils';
 
 const MAX_DIRECT_CONTENT_CHARS = 60000;
@@ -234,6 +242,37 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
         totalLookups: await getTotalLookups(env.DB),
         summary: await summaryWithIndexing(env),
       });
+    }
+
+    if (path === '/api/admin/source-schedule' && method === 'GET') {
+      return json({
+        schedule: await getSourceSchedule(env.DB),
+        proposals: await listSourceProposals(env.DB),
+      });
+    }
+
+    if (path === '/api/admin/source-schedule' && method === 'PUT') {
+      const body = await readJson<Record<string, unknown>>(req);
+      if (!body) return json({ error: 'Dữ liệu lịch không hợp lệ.' }, 400);
+      return json({ schedule: await updateSourceSchedule(env.DB, body) });
+    }
+
+    if (path === '/api/admin/source-schedule/check' && method === 'POST') {
+      const result = await checkOpenSources(env);
+      return json({
+        ...result,
+        schedule: await getSourceSchedule(env.DB),
+        proposals: await listSourceProposals(env.DB),
+      });
+    }
+
+    const proposalMatch = /^\/api\/admin\/source-proposals\/([^/]+)$/.exec(path);
+    if (proposalMatch && method === 'PATCH') {
+      const body = await readJson<{ status?: unknown }>(req);
+      const status = typeof body?.status === 'string' ? body.status : '';
+      const ok = await setProposalStatus(env.DB, proposalMatch[1], status);
+      if (!ok) return json({ error: 'Không cập nhật được đề xuất.' }, 400);
+      return json({ proposals: await listSourceProposals(env.DB) });
     }
 
     if (path === '/api/admin/documents' && method === 'GET') {
@@ -541,5 +580,8 @@ export default {
     }
     // Giao dien tinh + SPA fallback (cau hinh assets trong wrangler.jsonc).
     return env.ASSETS.fetch(req);
+  },
+  async scheduled(_event: ScheduledEvent, env: Env): Promise<void> {
+    await runScheduledSourceCheck(env);
   },
 };

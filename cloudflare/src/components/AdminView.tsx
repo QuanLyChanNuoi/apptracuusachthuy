@@ -52,6 +52,24 @@ interface KnowledgeSummary {
   indexing: boolean;
 }
 
+interface SourceSchedule {
+  enabled: boolean;
+  dayOfWeek: number;
+  hour: number;
+  minute: number;
+  lastRunAt: string | null;
+}
+
+interface SourceProposal {
+  id: string;
+  title: string;
+  source: string;
+  url: string;
+  published_at: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  created_at: string;
+}
+
 interface AdminViewProps {
   onTotalLookupsChange: (nextTotal: number) => void;
 }
@@ -101,7 +119,10 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
 
   // Create form state
-  const [activeTab, setActiveTab] = useState<'list' | 'add' | 'sources'>('list');
+  const [activeTab, setActiveTab] = useState<'list' | 'add' | 'sources' | 'schedule'>('list');
+  const [sourceSchedule, setSourceSchedule] = useState<SourceSchedule | null>(null);
+  const [sourceProposals, setSourceProposals] = useState<SourceProposal[]>([]);
+  const [scheduleBusy, setScheduleBusy] = useState(false);
   const [inputMode, setInputMode] = useState<'file' | 'text'>('file');
   const [newTitle, setNewTitle] = useState('');
   const [newContent, setNewContent] = useState('');
@@ -130,6 +151,89 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
       Authorization: `Bearer ${token}`,
     };
   }, []);
+
+  const loadSourceSchedule = useCallback(async () => {
+    if (!firebaseUser) return;
+    try {
+      const headers = await getBearerHeaders(firebaseUser);
+      const res = await fetch(apiUrl('/api/admin/source-schedule'), { headers });
+      if (!res.ok) return;
+      const data = (await res.json()) as { schedule: SourceSchedule; proposals: SourceProposal[] };
+      setSourceSchedule(data.schedule);
+      setSourceProposals(data.proposals);
+    } catch {
+      // Giu nguyen man hinh neu khong tai duoc lich.
+    }
+  }, [firebaseUser, getBearerHeaders]);
+
+  const saveSourceSchedule = async (patch: Partial<SourceSchedule>) => {
+    if (!firebaseUser || !sourceSchedule) return;
+    const next = { ...sourceSchedule, ...patch };
+    setSourceSchedule(next);
+    setScheduleBusy(true);
+    try {
+      const headers = {
+        ...(await getBearerHeaders(firebaseUser)),
+        'Content-Type': 'application/json',
+      };
+      const res = await fetch(apiUrl('/api/admin/source-schedule'), {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(next),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { schedule: SourceSchedule };
+        setSourceSchedule(data.schedule);
+        setFeedback({ type: 'success', message: 'Đã lưu lịch kiểm tra nguồn.' });
+      }
+    } finally {
+      setScheduleBusy(false);
+    }
+  };
+
+  const checkSourcesNow = async () => {
+    if (!firebaseUser) return;
+    setScheduleBusy(true);
+    try {
+      const headers = await getBearerHeaders(firebaseUser);
+      const res = await fetch(apiUrl('/api/admin/source-schedule/check'), { method: 'POST', headers });
+      const data = (await res.json()) as {
+        added?: number;
+        schedule?: SourceSchedule;
+        proposals?: SourceProposal[];
+        error?: string;
+      };
+      if (res.ok) {
+        if (data.schedule) setSourceSchedule(data.schedule);
+        if (data.proposals) setSourceProposals(data.proposals);
+        setFeedback({
+          type: 'success',
+          message: `Đã kiểm tra nguồn mở, thêm ${data.added ?? 0} đề xuất mới vào hàng chờ duyệt.`,
+        });
+      } else {
+        setFeedback({ type: 'error', message: data.error || 'Kiểm tra nguồn thất bại.' });
+      }
+    } finally {
+      setScheduleBusy(false);
+    }
+  };
+
+  const setProposalStatus = async (id: string, status: SourceProposal['status']) => {
+    if (!firebaseUser) return;
+    const headers = {
+      ...(await getBearerHeaders(firebaseUser)),
+      'Content-Type': 'application/json',
+    };
+    const res = await fetch(apiUrl(`/api/admin/source-proposals/${encodeURIComponent(id)}`), {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { proposals: SourceProposal[] };
+      setSourceProposals(data.proposals);
+    }
+  };
 
   const fetchAdminData = useCallback(
     async (user: User) => {
@@ -698,6 +802,22 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
           >
             Nguồn sách nên nạp
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('schedule');
+              void loadSourceSchedule();
+            }}
+            className={`px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'schedule'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Lịch kiểm tra nguồn
+            {sourceProposals.filter((p) => p.status === 'pending').length > 0 &&
+              ` (${sourceProposals.filter((p) => p.status === 'pending').length} chờ duyệt)`}
+          </button>
         </div>
 
         {activeTab === 'list' && (
@@ -768,6 +888,135 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
             Trước khi nạp: PDF có lớp chữ, dưới 35 MB/file (sách lớn tách chương), ghi đúng tên sách và năm;
             nạp xong tra thử 2–3 thuốc/bệnh mẫu và đối chiếu số trang nguồn.
           </p>
+        </section>
+      )}
+
+      {/* Lich kiem tra nguon + hang cho duyet: chi trong quan tri admin */}
+      {activeTab === 'schedule' && (
+        <section className="mt-6 bg-white border border-slate-200 rounded-xl p-6 sm:p-7 space-y-5">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Lịch kiểm tra nguồn mới</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Hệ thống tự kiểm tra nguồn mở (tạp chí thú y mở) theo lịch, đưa tài liệu mới vào hàng chờ
+              bên dưới. Không tự nạp vào kho — duyệt xong mới xử lý nạp.
+            </p>
+          </div>
+          {sourceSchedule ? (
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex items-center gap-2 text-sm text-slate-700 pb-2">
+                <input
+                  type="checkbox"
+                  checked={sourceSchedule.enabled}
+                  disabled={scheduleBusy}
+                  onChange={(e) => void saveSourceSchedule({ enabled: e.target.checked })}
+                  className="w-4 h-4 accent-[#0F766E]"
+                />
+                Bật kiểm tra tự động
+              </label>
+              <label className="text-sm text-slate-700">
+                Thứ
+                <select
+                  value={sourceSchedule.dayOfWeek}
+                  disabled={scheduleBusy}
+                  onChange={(e) => void saveSourceSchedule({ dayOfWeek: Number(e.target.value) })}
+                  className="mt-1 block min-h-[40px] px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                >
+                  {['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'].map(
+                    (label, i) => (
+                      <option key={label} value={i}>
+                        {label}
+                      </option>
+                    )
+                  )}
+                </select>
+              </label>
+              <label className="text-sm text-slate-700">
+                Giờ (giờ Việt Nam)
+                <select
+                  value={sourceSchedule.hour}
+                  disabled={scheduleBusy}
+                  onChange={(e) => void saveSourceSchedule({ hour: Number(e.target.value) })}
+                  className="mt-1 block min-h-[40px] px-3 py-2 bg-white border border-slate-200 rounded-lg"
+                >
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <option key={h} value={h}>
+                      {String(h).padStart(2, '0')}:00
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={scheduleBusy}
+                onClick={() => void checkSourcesNow()}
+                className="min-h-[40px] px-4 py-2 text-sm font-medium text-white bg-[#0F766E] rounded-lg disabled:opacity-60 cursor-pointer"
+              >
+                {scheduleBusy ? 'Đang kiểm tra…' : 'Kiểm tra ngay'}
+              </button>
+              {sourceSchedule.lastRunAt && (
+                <p className="text-xs text-slate-500 pb-2">
+                  Lần kiểm tra gần nhất: {formatDateTime(sourceSchedule.lastRunAt)}
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="text-sm text-slate-500">Đang tải lịch…</p>
+          )}
+
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Tài liệu mới chờ duyệt ({sourceProposals.filter((p) => p.status === 'pending').length})
+            </h3>
+            {sourceProposals.length === 0 ? (
+              <p className="mt-2 text-sm text-slate-500">
+                Chưa có đề xuất nào. Bấm "Kiểm tra ngay" hoặc chờ lịch tự động.
+              </p>
+            ) : (
+              <ul className="mt-3 divide-y divide-slate-100">
+                {sourceProposals.map((p) => (
+                  <li key={p.id} className="py-3 flex flex-col sm:flex-row sm:items-start gap-2">
+                    <div className="flex-1 min-w-0">
+                      <a
+                        href={p.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm font-medium text-[#0F766E] hover:underline break-words"
+                      >
+                        {p.title}
+                      </a>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {p.source}
+                        {p.published_at ? ` · ${p.published_at}` : ''} ·{' '}
+                        {p.status === 'pending'
+                          ? 'Chờ duyệt'
+                          : p.status === 'approved'
+                            ? 'Đã duyệt — chờ nạp'
+                            : 'Đã bỏ qua'}
+                      </p>
+                    </div>
+                    {p.status === 'pending' && (
+                      <div className="flex gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void setProposalStatus(p.id, 'approved')}
+                          className="px-3 py-1.5 text-xs font-medium text-white bg-[#0F766E] rounded-lg cursor-pointer"
+                        >
+                          Duyệt nạp
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void setProposalStatus(p.id, 'rejected')}
+                          className="px-3 py-1.5 text-xs font-medium text-slate-600 border border-slate-200 rounded-lg cursor-pointer"
+                        >
+                          Bỏ qua
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </section>
       )}
 

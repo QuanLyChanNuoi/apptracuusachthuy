@@ -33,5 +33,7 @@
   },
   // Workers AI Free lam du phong khi Gemini loi vi tri/qua tai.
   "ai": { "binding": "AI" },
+  // Cron moi gio: worker tu kiem tra dung thu/gio admin chon trong quan tri.
+  "triggers": { "crons": ["0 * * * *"] },
   "observability": { "enabled": true }
 }
