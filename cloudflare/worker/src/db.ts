@@ -326,7 +326,7 @@ export async function searchRelevantPassages(
   });
 
   scored.sort((a, b) => b.score - a.score);
-  const effectiveLimit = Math.max(1, Math.min(limit, asksTreatment ? 5 : 6));
+  const effectiveLimit = Math.max(1, Math.min(limit, 12));
   const top = scored.slice(0, effectiveLimit).map((s) => s.row);
   const selected = new Set(top.map((h) => `${h.document_id}::${h.chunk_index}`));
 
