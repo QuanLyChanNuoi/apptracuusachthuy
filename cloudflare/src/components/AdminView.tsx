@@ -24,6 +24,7 @@ import {
 } from '../lib/firebase';
 import { apiUrl } from '../lib/api';
 import { ingestDocument, type IngestProgress } from '../lib/ingest';
+import { pickBookFromDrive } from '../lib/drivePicker';
 
 interface AdminDocMeta {
   id: string;
@@ -1176,6 +1177,35 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
                     onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
                     className="sr-only"
                   />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const file = await pickBookFromDrive();
+                        if (file) {
+                          setSelectedFile(file);
+                          if (!newTitle.trim()) {
+                            setNewTitle(file.name.replace(/\.(pdf|txt|md)$/i, ''));
+                          }
+                          setFeedback({
+                            type: 'success',
+                            message: `Đã chọn sách từ Google Drive: ${file.name}. Bấm nạp để đưa vào kho.`,
+                          });
+                        }
+                      } catch (err) {
+                        setFeedback({
+                          type: 'error',
+                          message:
+                            err instanceof Error
+                              ? err.message
+                              : 'Không chọn được sách từ Google Drive.',
+                        });
+                      }
+                    }}
+                    className="mt-3 ml-2 inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-lg bg-[#0F766E] text-sm font-medium text-white hover:bg-[#115E59] transition-colors cursor-pointer"
+                  >
+                    Chọn sách từ Google Drive
+                  </button>
                 </div>
               </div>
             ) : (
