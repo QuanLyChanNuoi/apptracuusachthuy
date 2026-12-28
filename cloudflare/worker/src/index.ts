@@ -361,6 +361,20 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
         return json({ document: doc });
       }
 
+      if (sub === 'progress' && method === 'GET') {
+        const count = await env.DB
+          .prepare(
+            'SELECT COUNT(*) AS cnt, COALESCE(MAX(chunk_index), -1) AS max_index FROM document_chunks WHERE document_id = ?'
+          )
+          .bind(docId)
+          .first<{ cnt: number; max_index: number }>();
+        return json({
+          status: existing.status,
+          receivedChunks: count?.cnt ?? 0,
+          maxChunkIndex: count?.max_index ?? -1,
+        });
+      }
+
       if (sub === 'chunks' && method === 'POST') {
         const body = await readJson<{ chunks?: ChunkInput[] }>(req);
         const chunks = Array.isArray(body?.chunks) ? body.chunks : null;

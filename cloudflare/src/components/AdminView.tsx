@@ -31,6 +31,7 @@ interface AdminDocMeta {
   title: string;
   sourceType: 'pdf' | 'txt' | 'md' | 'text';
   isActive: boolean;
+  status?: string;
   chunkCount: number;
   charCount: number;
   driveFileId?: string | null;
@@ -154,6 +155,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
   const [newTitle, setNewTitle] = useState('');
   const [newContent, setNewContent] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [resumeDoc, setResumeDoc] = useState<{ id: string; title: string } | null>(null);
   const [pickedDriveFile, setPickedDriveFile] = useState<{
     driveFileId: string;
     driveUrl: string;
@@ -397,6 +399,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
         title: newTitle.trim(),
         file: inputMode === 'file' ? selectedFile : null,
         existingDriveFile: pickedDriveFile ?? undefined,
+        resumeDocId: resumeDoc?.id,
         textContent: inputMode === 'text' ? newContent : undefined,
         onProgress: setIngestProgress,
       }) as { document?: AdminDocMeta; summary?: KnowledgeSummary; error?: string; driveWarning?: string };
@@ -424,6 +427,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
       setNewContent('');
       setSelectedFile(null);
       setPickedDriveFile(null);
+      setResumeDoc(null);
       setActiveTab('list');
       setFeedback({
         type: 'success',
@@ -1268,7 +1272,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
                     <span>Đang xử lý & lập chỉ mục…</span>
                   </>
                 ) : (
-                  <span>Lưu vào kho dữ liệu</span>
+                  <span>{resumeDoc ? 'Nạp tiếp sách dở dang' : 'Lưu vào kho dữ liệu'}</span>
                 )}
               </button>
             </div>
@@ -1355,8 +1359,29 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
                               docMeta.isActive ? 'text-[#15803D]' : 'text-slate-500'
                             }`}
                           >
-                            {docMeta.isActive ? 'Đang áp dụng' : 'Tạm ẩn'}
+                            {docMeta.status === 'uploading'
+                              ? 'Nạp dở dang — chờ nạp tiếp'
+                              : docMeta.isActive
+                                ? 'Đang áp dụng'
+                                : 'Tạm ẩn'}
                           </span>
+                          {docMeta.status === 'uploading' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResumeDoc({ id: docMeta.id, title: docMeta.title });
+                                setNewTitle(docMeta.title);
+                                setActiveTab('add');
+                                setFeedback({
+                                  type: 'success',
+                                  message: `Chọn lại đúng file "${docMeta.title}" (từ máy hoặc Google Drive) rồi bấm "Nạp tiếp sách dở dang". Hệ thống chỉ nạp phần còn thiếu.`,
+                                });
+                              }}
+                              className="mt-1 block px-2.5 py-1 rounded bg-amber-600 text-white text-xs font-medium hover:bg-amber-700 cursor-pointer"
+                            >
+                              Nạp tiếp
+                            </button>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-slate-500 whitespace-nowrap">
                           {formatDateTime(docMeta.updatedAt)}

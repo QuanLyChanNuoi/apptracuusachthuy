@@ -18,6 +18,7 @@ export interface StoredDocumentMeta {
   title: string;
   sourceType: SourceType;
   isActive: boolean;
+  status: string;
   chunkCount: number;
   charCount: number;
   driveFileId: string | null;
@@ -55,6 +56,7 @@ function toMeta(row: DocRow): StoredDocumentMeta {
     title: row.title,
     sourceType: row.source_type,
     isActive: row.is_active === 1,
+    status: row.status,
     chunkCount: row.chunk_count,
     charCount: row.char_count,
     driveFileId: row.drive_file_id,

@@ -202,6 +202,8 @@ export interface IngestParams {
   isActive?: boolean;
   /** Sach chon tu Drive: giu nguyen file goc tren Drive, khong tai len lai. */
   existingDriveFile?: { driveFileId: string; driveUrl: string };
+  /** Nap tiep tai lieu do dang (cham han muc ghi D1): bo qua doan da nhan. */
+  resumeDocId?: string;
   onProgress?: (p: IngestProgress) => void;
 }
 
@@ -292,7 +294,21 @@ export async function ingestDocument(params: IngestParams): Promise<{
 
   // 1) Tao ban ghi cho (hoac dat lai tai lieu cu ve trang thai dang nap).
   let docId: string;
-  if (params.existingDocId) {
+  let resumeFromIndex = 0;
+  if (params.resumeDocId) {
+    docId = params.resumeDocId;
+    const progress = await apiJson<{ receivedChunks: number; maxChunkIndex: number }>(
+      `/api/admin/documents/${encodeURIComponent(docId)}/progress`,
+      jsonHeaders,
+      { method: 'GET' }
+    );
+    resumeFromIndex = Math.max(0, progress.maxChunkIndex + 1);
+    onProgress?.({
+      stage: 'upload-chunks',
+      message: `Nạp tiếp từ đoạn ${resumeFromIndex + 1}/${chunks.length} (đã có ${progress.receivedChunks} đoạn)…`,
+      percent: 50,
+    });
+  } else if (params.existingDocId) {
     const data = await apiJson<{ document: IngestResultDoc }>(
       `/api/admin/documents/${encodeURIComponent(params.existingDocId)}`,
       jsonHeaders,
@@ -355,8 +371,8 @@ export async function ingestDocument(params: IngestParams): Promise<{
       }
     }
 
-    // 3) Gui cac doan van ban theo lo.
-    for (let start = 0; start < chunks.length; start += CHUNKS_PER_BATCH) {
+    // 3) Gui cac doan van ban theo lo (nap tiep thi bo qua doan da nhan).
+    for (let start = resumeFromIndex; start < chunks.length; start += CHUNKS_PER_BATCH) {
       const batch = chunks.slice(start, start + CHUNKS_PER_BATCH);
       await apiJson(`/api/admin/documents/${encodeURIComponent(docId)}/chunks`, jsonHeaders, {
         method: 'POST',
@@ -408,7 +424,9 @@ export async function ingestDocument(params: IngestParams): Promise<{
   } catch (err) {
     // Nap loi giua chung: xoa ban ghi cho de kho khong con tai lieu nap do dang
     // (chi khi tao moi; tai lieu cu dang thay the thi giu lai de quan tri thu lai).
-    if (!params.existingDocId) {
+    const quotaPaused =
+      err instanceof Error && /hạn mức|quota|rows written/i.test(err.message);
+    if (!params.existingDocId && !params.resumeDocId && !quotaPaused) {
       try {
         await fetch(apiUrl(`/api/admin/documents/${encodeURIComponent(docId)}`), {
           method: 'DELETE',
@@ -417,6 +435,11 @@ export async function ingestDocument(params: IngestParams): Promise<{
       } catch {
         // Bo qua loi don dep.
       }
+    }
+    if (quotaPaused) {
+      throw new Error(
+        `Đã tạm dừng nạp do chạm hạn mức ghi trong ngày. Phần đã nạp được giữ lại (mã tài liệu ${docId}); sau 7 giờ sáng, chọn lại đúng file này và bấm "Nạp tiếp sách dở dang" để nạp tiếp, không phải nạp lại từ đầu.`
+      );
     }
     throw err instanceof Error
       ? err
