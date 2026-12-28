@@ -499,7 +499,10 @@ export async function processPublicLookup(
   const extraTerms =
     options?.lookupFocus === 'protocol' ? [] : await expandDrugAliasesForSearch(env.DB, rawTokens);
 
-  const passages = await searchRelevantPassages(env.DB, question, 6, { ...options, extraTerms });
+  // Chuyen khao thuoc can nhieu doan hon de du cac muc (co che, chi dinh,
+  // lieu tung loai, chong chi dinh, tuong tac...) nhu ban mau.
+  const passageLimit = options?.lookupFocus === 'drug' ? 12 : 8;
+  const passages = await searchRelevantPassages(env.DB, question, passageLimit, { ...options, extraTerms });
 
   const synthesis = env.GEMINI_API_KEY
     ? await runGroundedSynthesis(env, question, passages, options)
