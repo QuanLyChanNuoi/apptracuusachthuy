@@ -101,7 +101,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
 
   // Create form state
-  const [activeTab, setActiveTab] = useState<'list' | 'add'>('list');
+  const [activeTab, setActiveTab] = useState<'list' | 'add' | 'sources'>('list');
   const [inputMode, setInputMode] = useState<'file' | 'text'>('file');
   const [newTitle, setNewTitle] = useState('');
   const [newContent, setNewContent] = useState('');
@@ -687,6 +687,17 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
             <Plus className="w-4 h-4" />
             <span>Thêm tài liệu</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('sources')}
+            className={`px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'sources'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Nguồn sách nên nạp
+          </button>
         </div>
 
         {activeTab === 'list' && (
@@ -699,6 +710,66 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
           />
         )}
       </div>
+
+      {/* Source list: chi hien trong quan tri cua admin */}
+      {activeTab === 'sources' && (
+        <section className="mt-6 bg-white border border-slate-200 rounded-xl p-6 sm:p-7 space-y-5">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Nguồn sách và thứ tự nên nạp</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Chỉ nạp tài liệu có quyền sử dụng hợp lệ. Đặt tên tài liệu đúng tên sách + phiên bản/năm,
+              không để tên chung chung, vì kết quả tra cứu hiện nguồn theo tên này.
+            </p>
+          </div>
+          {[
+            {
+              title: 'Đã có trong kho — giữ làm lõi thuốc',
+              items: [
+                "Plumb's Veterinary Drug Handbook 7th Edition — chuyên khảo thuốc, liều mọi loài.",
+                'BSAVA Small Animal Formulary 8th Edition — liều chó mèo, dạng bào chế.',
+              ],
+            },
+            {
+              title: 'Đợt 1 — phác đồ bệnh và dịch tễ',
+              items: [
+                'Merck/MSD Veterinary Manual — bệnh, chẩn đoán, điều trị mọi loài; nạp theo chương cần thiết.',
+                'WOAH Terrestrial Code + Manual of Diagnostic Tests and Vaccines — dịch tễ, kiểm dịch, xét nghiệm, vắc xin.',
+                'WSAVA Global Guidelines — hướng dẫn thú nhỏ cập nhật.',
+                'Văn bản Cục Chăn nuôi và Thú y / Bộ Nông nghiệp và Môi trường — quy định, quy trình Việt Nam.',
+              ],
+            },
+            {
+              title: 'Đợt 2 — thuốc và đối chiếu',
+              items: [
+                'Animal Drugs @ FDA (Green Book) — hoạt chất, dạng bào chế, loài được phê duyệt.',
+                'IVIS eBooks và kỷ yếu hội nghị — chuyên đề sâu theo loài/bệnh (đăng ký miễn phí).',
+                'Giáo trình Dược lý học thú y — nhóm thuốc, cơ chế, tiếng Việt (bản hợp lệ).',
+              ],
+            },
+            {
+              title: 'Đợt 3 — chăn nuôi địa phương, tiếng Việt',
+              items: [
+                'Giáo trình/bài giảng Học viện Nông nghiệp Việt Nam, ĐH Nông Lâm TP.HCM, ĐH Cần Thơ — bệnh heo, gia cầm, trâu bò.',
+                'Tài liệu FAO — chăn nuôi, kiểm soát giết mổ, an toàn sinh học.',
+                'Bài báo mở Frontiers in Veterinary Science, BMC Veterinary Research, PubMed Central — nạp theo chủ đề.',
+              ],
+            },
+          ].map((group) => (
+            <div key={group.title}>
+              <h3 className="text-sm font-semibold text-slate-900">{group.title}</h3>
+              <ul className="mt-2 space-y-1.5 text-sm text-slate-700 list-disc pl-5">
+                {group.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <p className="text-xs text-slate-500">
+            Trước khi nạp: PDF có lớp chữ, dưới 35 MB/file (sách lớn tách chương), ghi đúng tên sách và năm;
+            nạp xong tra thử 2–3 thuốc/bệnh mẫu và đối chiếu số trang nguồn.
+          </p>
+        </section>
+      )}
 
       {/* Add Document Panel */}
       {activeTab === 'add' && (
