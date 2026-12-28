@@ -291,6 +291,48 @@ function noteGeminiFailure(err: unknown) {
   }
 }
 
+// Groq (goi mien phi, nhanh) o giua: Gemini -> Groq -> Workers AI.
+async function callGroqOnce(env: Env, prompt: string): Promise<ModelLookupJson> {
+  if (!env.GROQ_API_KEY) throw new Error('Groq key missing');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${env.GROQ_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+        messages: [
+          { role: 'system', content: SYSTEM_INSTRUCTION },
+          {
+            role: 'user',
+            content: `${prompt}\n\nChi tra ve mot doi tuong JSON hop le, khong kem giai thich ngoai JSON. JSON phai dung schema sau (khi decision="found" bat buoc co "structured" day du cac muc chuyen khao/bang lieu nhu chi dan he thong):\n${JSON.stringify(RESPONSE_SCHEMA)}`,
+          },
+        ],
+        response_format: { type: 'json_object' },
+        max_tokens: 4096,
+        temperature: 0.2,
+      }),
+    });
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 300);
+      throw new Error(`Groq ${res.status}: ${detail}`);
+    }
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const text = (data.choices?.[0]?.message?.content ?? '').trim();
+    if (!text) throw new Error('Empty Groq response');
+    return parseModelJson(text);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Du phong Workers AI (Free) khi Gemini tu choi vi vi tri may chu
 // ("User location is not supported") hoac qua tai. Cung prompt/JSON nhu Gemini.
 async function callWorkersAiOnce(env: Env, prompt: string): Promise<ModelLookupJson> {
@@ -342,6 +384,14 @@ async function runGroundedSynthesis(
       }
       noteGeminiFailure(err);
       console.warn('Primary model failed:', err instanceof Error ? err.message : err);
+    }
+  }
+  if (!parsed && env.GROQ_API_KEY) {
+    try {
+      parsed = await callGroqOnce(env, prompt);
+    } catch (err) {
+      lastError = err;
+      console.warn('Groq failed:', err instanceof Error ? err.message : err);
     }
   }
   if (!parsed && env.AI) {
