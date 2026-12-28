@@ -7,6 +7,19 @@ const FEEDS = [
   { source: 'BMC Veterinary Research', url: 'https://bmcvetres.biomedcentral.com/articles/most-recent/rss.xml' },
 ];
 
+// Chu de/loai vat nuoi admin chon de loc tai lieu moi (dieu tri benh theo loai).
+export const SOURCE_TOPICS: Record<string, string[]> = {
+  cho: ['dog', 'canine'],
+  meo: ['cat', 'feline'],
+  chim: ['bird', 'avian', 'poultry', 'chicken', 'duck'],
+  heo: ['pig', 'swine', 'porcine'],
+  gia_cam: ['poultry', 'chicken', 'duck', 'broiler', 'layer'],
+  trau_bo: ['cattle', 'bovine', 'buffalo', 'cow', 'dairy'],
+  ngua: ['horse', 'equine'],
+  thuy_san: ['fish', 'aquatic', 'shrimp', 'aquaculture'],
+  thuoc: ['drug', 'pharmac', 'antibiotic', 'antimicrobial', 'vaccine'],
+};
+
 export async function ensureSourceTables(db: D1Database): Promise<void> {
   await db.batch([
     db.prepare(`CREATE TABLE IF NOT EXISTS source_schedule (
@@ -28,6 +41,12 @@ export async function ensureSourceTables(db: D1Database): Promise<void> {
     )`),
     db.prepare('INSERT OR IGNORE INTO source_schedule (id) VALUES (1)'),
   ]);
+  // Cot chu de them sau: bo qua neu da ton tai.
+  try {
+    await db.prepare("ALTER TABLE source_schedule ADD COLUMN topics TEXT NOT NULL DEFAULT ''").run();
+  } catch {
+    // Da co cot topics.
+  }
 }
 
 export interface SourceSchedule {
@@ -35,26 +54,28 @@ export interface SourceSchedule {
   dayOfWeek: number; // 0=CN ... 6=T7 (gio Viet Nam)
   hour: number;
   minute: number;
+  topics: string[];
   lastRunAt: string | null;
 }
 
 export async function getSourceSchedule(db: D1Database): Promise<SourceSchedule> {
   await ensureSourceTables(db);
   const row = await db
-    .prepare('SELECT enabled, day_of_week, hour, minute, last_run_at FROM source_schedule WHERE id = 1')
-    .first<{ enabled: number; day_of_week: number; hour: number; minute: number; last_run_at: string | null }>();
+    .prepare('SELECT enabled, day_of_week, hour, minute, topics, last_run_at FROM source_schedule WHERE id = 1')
+    .first<{ enabled: number; day_of_week: number; hour: number; minute: number; topics: string; last_run_at: string | null }>();
   return {
     enabled: row?.enabled !== 0,
     dayOfWeek: row?.day_of_week ?? 1,
     hour: row?.hour ?? 8,
     minute: row?.minute ?? 30,
+    topics: (row?.topics ?? '').split(',').filter((t) => t in SOURCE_TOPICS),
     lastRunAt: row?.last_run_at ?? null,
   };
 }
 
 export async function updateSourceSchedule(
   db: D1Database,
-  input: { enabled?: unknown; dayOfWeek?: unknown; hour?: unknown; minute?: unknown }
+  input: { enabled?: unknown; dayOfWeek?: unknown; hour?: unknown; minute?: unknown; topics?: unknown }
 ): Promise<SourceSchedule> {
   const cur = await getSourceSchedule(db);
   const clamp = (v: unknown, min: number, max: number, fallback: number) => {
@@ -66,11 +87,14 @@ export async function updateSourceSchedule(
     dayOfWeek: clamp(input.dayOfWeek, 0, 6, cur.dayOfWeek),
     hour: clamp(input.hour, 0, 23, cur.hour),
     minute: clamp(input.minute, 0, 59, cur.minute),
+    topics: Array.isArray(input.topics)
+      ? input.topics.filter((t): t is string => typeof t === 'string' && t in SOURCE_TOPICS)
+      : cur.topics,
     lastRunAt: cur.lastRunAt,
   };
   await db
-    .prepare('UPDATE source_schedule SET enabled = ?, day_of_week = ?, hour = ?, minute = ? WHERE id = 1')
-    .bind(next.enabled ? 1 : 0, next.dayOfWeek, next.hour, next.minute)
+    .prepare('UPDATE source_schedule SET enabled = ?, day_of_week = ?, hour = ?, minute = ?, topics = ? WHERE id = 1')
+    .bind(next.enabled ? 1 : 0, next.dayOfWeek, next.hour, next.minute, next.topics.join(','))
     .run();
   return next;
 }
@@ -85,6 +109,8 @@ function decodeXml(s: string): string {
 
 export async function checkOpenSources(env: Env): Promise<{ added: number; checked: string[] }> {
   await ensureSourceTables(env.DB);
+  const cfg = await getSourceSchedule(env.DB);
+  const keywords = cfg.topics.flatMap((t) => SOURCE_TOPICS[t] ?? []);
   let added = 0;
   const checked: string[] = [];
   for (const feed of FEEDS) {
@@ -99,6 +125,11 @@ export async function checkOpenSources(env: Env): Promise<{ added: number; check
         const link = decodeXml(/<link>([\s\S]*?)<\/link>/.exec(item)?.[1] ?? '');
         const pub = decodeXml(/<pubDate>([\s\S]*?)<\/pubDate>/.exec(item)?.[1] ?? '');
         if (!title || !link.startsWith('http')) continue;
+        // Co chon chu de thi chi lay tai lieu dieu tri benh dung loai da chon.
+        if (keywords.length > 0) {
+          const hay = title.toLowerCase();
+          if (!keywords.some((k) => hay.includes(k))) continue;
+        }
         const r = await env.DB
           .prepare(
             `INSERT OR IGNORE INTO source_proposals (id, title, source, url, published_at, status, created_at)

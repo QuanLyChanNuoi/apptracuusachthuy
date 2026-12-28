@@ -57,8 +57,21 @@ interface SourceSchedule {
   dayOfWeek: number;
   hour: number;
   minute: number;
+  topics: string[];
   lastRunAt: string | null;
 }
+
+const SOURCE_TOPIC_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: 'cho', label: 'Chó' },
+  { id: 'meo', label: 'Mèo' },
+  { id: 'chim', label: 'Chim' },
+  { id: 'heo', label: 'Heo' },
+  { id: 'gia_cam', label: 'Gia cầm' },
+  { id: 'trau_bo', label: 'Trâu bò' },
+  { id: 'ngua', label: 'Ngựa' },
+  { id: 'thuy_san', label: 'Thủy sản' },
+  { id: 'thuoc', label: 'Thuốc & vắc xin' },
+];
 
 interface SourceProposal {
   id: string;
@@ -959,9 +972,48 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
                 </p>
               )}
             </div>
-          ) : (
-            <p className="text-sm text-slate-500">Đang tải lịch…</p>
           )}
+          {sourceSchedule && (
+            <div>
+              <p className="text-sm font-medium text-slate-700">
+                Nội dung sách/tài liệu điều trị bệnh theo loài muốn tìm
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Chọn loài để chỉ nhận tài liệu điều trị bệnh của loài đó. Không chọn loài nào thì nhận tất cả.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {SOURCE_TOPIC_OPTIONS.map((opt) => {
+                  const checked = sourceSchedule.topics.includes(opt.id);
+                  return (
+                    <label
+                      key={opt.id}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-full border cursor-pointer ${
+                        checked
+                          ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={scheduleBusy}
+                        onChange={(e) =>
+                          void saveSourceSchedule({
+                            topics: e.target.checked
+                              ? [...sourceSchedule.topics, opt.id]
+                              : sourceSchedule.topics.filter((t) => t !== opt.id),
+                          })
+                        }
+                        className="w-3.5 h-3.5 accent-white"
+                      />
+                      {opt.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {!sourceSchedule && <p className="text-sm text-slate-500">Đang tải lịch…</p>}
 
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
