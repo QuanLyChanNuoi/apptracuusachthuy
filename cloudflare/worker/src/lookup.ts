@@ -295,7 +295,7 @@ function noteGeminiFailure(err: unknown) {
 // ("User location is not supported") hoac qua tai. Cung prompt/JSON nhu Gemini.
 async function callWorkersAiOnce(env: Env, prompt: string): Promise<ModelLookupJson> {
   if (!env.AI) throw new Error('Workers AI binding missing');
-  const result = (await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast' as never, {
+  const result = (await env.AI.run('@cf/meta/llama-3.1-8b-instruct-fast' as never, {
     messages: [
       { role: 'system', content: SYSTEM_INSTRUCTION },
       {
