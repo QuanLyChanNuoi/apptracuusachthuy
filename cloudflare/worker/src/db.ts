@@ -686,9 +686,13 @@ export async function expandDrugAliasesForSearch(
 ): Promise<string[]> {
   const terms = termsNorm.map((t) => normalizeDrugString(t)).filter((t) => t.length >= 3);
   if (terms.length === 0) return [];
-  const conds = terms.map(() => '(e.norm_name = ? OR e.norm_aliases_json LIKE ?)').join(' OR ');
+  // Khop dung ten/bi danh, cong khop tien to cho cach go thieu chu cuoi
+  // (vd "ketamin" -> "ketamine") de lay dung doan sach cua thuoc.
+  const conds = terms
+    .map(() => '(e.norm_name = ? OR e.norm_aliases_json LIKE ? OR (length(?) >= 5 AND e.norm_name LIKE ?))')
+    .join(' OR ');
   const params: string[] = [];
-  for (const t of terms) params.push(t, `%"norm":"${t}"%`);
+  for (const t of terms) params.push(t, `%"norm":"${t}"%`, t, `${t}%`);
   const { results } = await db
     .prepare(`${DRUG_SELECT} AND (${conds}) LIMIT 30`)
     .bind(...params)
