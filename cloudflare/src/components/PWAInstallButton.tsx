@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Smartphone, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 import { isNativeCapacitor } from '../lib/api';
@@ -34,16 +35,17 @@ export function PWAInstallButton() {
         <span className="sm:hidden">Cài đặt</span>
       </button>
 
-      {showGuideModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pwa-guide-title"
-          className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-          onClick={() => setShowGuideModal(false)}
-        >
+      {showGuideModal &&
+        createPortal(
           <div
-            className="bg-white w-full max-w-md rounded-2xl border border-teal-900/10 shadow-xl p-5 space-y-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pwa-guide-title"
+            className="fixed inset-0 z-[100] bg-slate-900/50 flex items-end sm:items-center justify-center p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+            onClick={() => setShowGuideModal(false)}
+          >
+            <div
+              className="bg-white w-full max-w-md max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-2xl border border-teal-900/10 shadow-xl p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -119,9 +121,10 @@ export function PWAInstallButton() {
             >
               Đã hiểu
             </button>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 }
