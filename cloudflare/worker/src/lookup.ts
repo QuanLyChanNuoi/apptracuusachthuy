@@ -294,6 +294,23 @@ function noteGeminiFailure(err: unknown) {
 // Groq (goi mien phi, nhanh) o giua: Gemini -> Groq -> Workers AI.
 async function callGroqOnce(env: Env, prompt: string): Promise<ModelLookupJson> {
   if (!env.GROQ_API_KEY) throw new Error('Groq key missing');
+  // Tai khoan mien phi co the khong duoc cap model nay; thu lan luot.
+  const models = env.GROQ_MODEL
+    ? [env.GROQ_MODEL]
+    : ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'qwen/qwen3-32b', 'llama-3.1-8b-instant'];
+  let lastErr: unknown = null;
+  for (const model of models) {
+    try {
+      return await callGroqModel(env, prompt, model);
+    } catch (err) {
+      lastErr = err;
+      if (!(err instanceof Error) || !/Groq 404/.test(err.message)) throw err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Groq failed');
+}
+
+async function callGroqModel(env: Env, prompt: string, model: string): Promise<ModelLookupJson> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
@@ -305,7 +322,7 @@ async function callGroqOnce(env: Env, prompt: string): Promise<ModelLookupJson> 
         Authorization: `Bearer ${env.GROQ_API_KEY}`,
       },
       body: JSON.stringify({
-        model: env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+        model,
         messages: [
           { role: 'system', content: SYSTEM_INSTRUCTION },
           {
