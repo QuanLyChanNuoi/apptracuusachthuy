@@ -289,7 +289,7 @@ async function callWorkersAiOnce(env: Env, prompt: string): Promise<ModelLookupJ
       { role: 'system', content: SYSTEM_INSTRUCTION },
       {
         role: 'user',
-        content: `${prompt}\n\nChi tra ve mot doi tuong JSON hop le theo dung cau truc da mo ta, khong kem giai thich ngoai JSON.`,
+        content: `${prompt}\n\nChi tra ve mot doi tuong JSON hop le, khong kem giai thich ngoai JSON. JSON phai dung schema sau (khi decision="found" bat buoc co "structured" day du cac muc chuyen khao/bang lieu nhu chi dan he thong):\n${JSON.stringify(RESPONSE_SCHEMA)}`,
       },
     ],
     max_tokens: 4096,
@@ -343,6 +343,19 @@ async function runGroundedSynthesis(
     } catch (err) {
       lastError = err;
       console.warn('Workers AI fallback failed:', err instanceof Error ? err.message : err);
+    }
+  }
+  // Tim thay nhung thieu du lieu cau truc (the chuyen khao/bang lieu):
+  // thu lai mot lan bang Workers AI, giu ban day du hon.
+  const hasStructured = (p: ModelLookupJson | null) =>
+    !!p?.structured &&
+    ((p.structured.drugs?.length ?? 0) > 0 || (p.structured.protocols?.length ?? 0) > 0);
+  if (parsed?.decision === 'found' && !hasStructured(parsed) && env.AI) {
+    try {
+      const retry = await callWorkersAiOnce(env, prompt);
+      if (retry.decision === 'found' && hasStructured(retry)) parsed = retry;
+    } catch (err) {
+      console.warn('Structured retry failed:', err instanceof Error ? err.message : err);
     }
   }
   if (!parsed) {
