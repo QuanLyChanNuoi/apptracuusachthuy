@@ -304,11 +304,14 @@ async function callGroqOnce(env: Env, prompt: string): Promise<ModelLookupJson> 
       return await callGroqModel(env, prompt, model);
     } catch (err) {
       lastErr = err;
-      if (!(err instanceof Error) || !/Groq 404/.test(err.message)) throw err;
+      if (!(err instanceof Error) || !/Groq (404|413|429)/.test(err.message)) throw err;
     }
   }
   throw lastErr instanceof Error ? lastErr : new Error('Groq failed');
 }
+
+const GROQ_COMPACT_SCHEMA =
+  '{"decision":"found|not_found|out_of_scope|personalized_clinical|document_access_blocked","answer":"string","structured":{"kind":"drug|protocol","drugs":[{"id":"string","name":"string","pharmacologicalGroup":"string","formulations":"string","action":"string","clinicalUse":"string","dogDoseSummary":"string","catDoseSummary":"string","doses":[{"species":"string","route":"string","doseAndUnit":"string","frequencyAndDuration":"string","notes":"string"}],"contraindications":"string","adverseReactions":"string","drugInteractions":"string","safetyAndHandling":"string","safetyWarning":"string","primarySource":"string","pageRef":"string"}],"protocols":[{"id":"string","title":"string","summary":"string","steps":["string"],"drugs":[{"name":"string","dose":"string","route":"string","frequency":"string","notes":"string"}],"warnings":"string","primarySource":"string","pageRef":"string"}]}}';
 
 async function callGroqModel(env: Env, prompt: string, model: string): Promise<ModelLookupJson> {
   const controller = new AbortController();
@@ -327,11 +330,11 @@ async function callGroqModel(env: Env, prompt: string, model: string): Promise<M
           { role: 'system', content: SYSTEM_INSTRUCTION },
           {
             role: 'user',
-            content: `${prompt}\n\nChi tra ve mot doi tuong JSON hop le, khong kem giai thich ngoai JSON. JSON phai dung schema sau (khi decision="found" bat buoc co "structured" day du cac muc chuyen khao/bang lieu nhu chi dan he thong):\n${JSON.stringify(RESPONSE_SCHEMA)}`,
+            content: `${prompt}\n\nChi tra ve mot doi tuong JSON hop le, khong kem giai thich ngoai JSON. JSON phai dung schema sau (khi decision="found" bat buoc co "structured" day du cac muc chuyen khao/bang lieu nhu chi dan he thong):\n${GROQ_COMPACT_SCHEMA}`,
           },
         ],
         response_format: { type: 'json_object' },
-        max_tokens: 4096,
+        max_tokens: 2500,
         temperature: 0.2,
       }),
     });
@@ -383,6 +386,15 @@ async function runGroundedSynthesis(
   else if (options?.lookupFocus === 'drug') scopeNotes.push('Màn hình hiện tại: Tra thuốc & liều lượng (ưu tiên kind="drug" nếu câu hỏi là về thuốc/liều).');
 
   const prompt = `${scopeNotes.length > 0 ? scopeNotes.join('\n') + '\n\n' : ''}CÂU HỎI CỦA NGƯỜI DÙNG:\n${question}\n\nDỮ LIỆU TỪ SÁCH/TÀI LIỆU ĐƯỢC CUNG CẤP:\n${formatPassagesContext(passages)}`;
+  // Groq Free tran 8000 token/phut: gui ban gon (toi da 5 doan, cat ngan)
+  // de khong bi 413; Gemini/Workers AI van nhan ban day du.
+  const groqPassages = passages.slice(0, 5).map((p) => ({
+    ...p,
+    content: p.content.slice(0, 1100),
+    prevTail: p.prevTail?.slice(-200),
+    nextHead: p.nextHead?.slice(0, 200),
+  }));
+  const groqPrompt = `${scopeNotes.length > 0 ? scopeNotes.join('\n') + '\n\n' : ''}CÂU HỎI CỦA NGƯỜI DÙNG:\n${question}\n\nDỮ LIỆU TỪ SÁCH/TÀI LIỆU ĐƯỢC CUNG CẤP:\n${formatPassagesContext(groqPassages)}`;
 
   const primaryModel = env.GEMINI_MODEL || 'gemini-flash-latest';
   const fallbackModel = env.GEMINI_FALLBACK_MODEL || 'gemini-flash-lite-latest';
@@ -392,7 +404,7 @@ async function runGroundedSynthesis(
   // Thu tu AI: Groq (nhanh nhat) -> Gemini -> Workers AI.
   if (env.GROQ_API_KEY) {
     try {
-      parsed = await callGroqOnce(env, prompt);
+      parsed = await callGroqOnce(env, groqPrompt);
     } catch (err) {
       lastError = err;
       console.warn('Groq failed:', err instanceof Error ? err.message : err);
