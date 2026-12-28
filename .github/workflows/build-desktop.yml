@@ -1,0 +1,46 @@
+name: Build Windows PC app
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["desktop/**", ".github/workflows/build-desktop.yml"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Download source zip
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fL -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GITHUB_TOKEN" -H "X-GitHub-Api-Version: 2022-11-28" "https://api.github.com/repos/${{ github.repository }}/zipball/main" -o source.zip
+          mkdir -p _src
+          unzip -q source.zip -d _src
+          cp -a _src/*/. .
+          rm -rf _src source.zip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Copy app icon
+        shell: bash
+        run: cp public/icons/icon-512x512.png desktop/icon.png
+      - name: Install dependencies
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Build Windows installer
+        working-directory: desktop
+        run: npm run build:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TraCuuSachThuY-Windows
+          path: desktop/dist/TraCuuSachThuY-Setup.exe
+          if-no-files-found: error
+      - name: Publish installer to release app-latest
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-latest
+          name: Tra cứu sách thú y - bản cài đặt mới nhất
+          files: desktop/dist/TraCuuSachThuY-Setup.exe
+          overwrite_files: true
