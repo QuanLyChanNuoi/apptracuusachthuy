@@ -147,7 +147,12 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
 
   // Create form state
-  const [activeTab, setActiveTab] = useState<'list' | 'add' | 'sources' | 'schedule'>('list');
+  const [activeTab, setActiveTab] = useState<'list' | 'add' | 'sources' | 'schedule' | 'stats'>('list');
+  const [adminStats, setAdminStats] = useState<{
+    topLookups: Array<{ question: string; cnt: number }>;
+    notFoundLookups: Array<{ question: string; cnt: number }>;
+    ingestToday: { documentsUpdated: number; chunks: number; estimatedRowsWritten: number; dailyLimit: number };
+  } | null>(null);
   const [sourceSchedule, setSourceSchedule] = useState<SourceSchedule | null>(null);
   const [sourceProposals, setSourceProposals] = useState<SourceProposal[]>([]);
   const [scheduleBusy, setScheduleBusy] = useState(false);
@@ -221,6 +226,17 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
       }
     } finally {
       setScheduleBusy(false);
+    }
+  };
+
+  const loadAdminStats = async () => {
+    if (!firebaseUser) return;
+    try {
+      const headers = await getBearerHeaders(firebaseUser);
+      const res = await fetch(apiUrl('/api/admin/stats'), { headers });
+      if (res.ok) setAdminStats(await res.json());
+    } catch {
+      // Bo qua.
     }
   };
 
@@ -855,6 +871,20 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
             {sourceProposals.filter((p) => p.status === 'pending').length > 0 &&
               ` (${sourceProposals.filter((p) => p.status === 'pending').length} chờ duyệt)`}
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('stats');
+              void loadAdminStats();
+            }}
+            className={`px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === 'stats'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Thống kê & hạn mức
+          </button>
         </div>
 
         {activeTab === 'list' && (
@@ -867,6 +897,72 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
           />
         )}
       </div>
+
+      {activeTab === 'stats' && (
+        <section className="mt-6 bg-white border border-slate-200 rounded-xl p-6 sm:p-7 space-y-6">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Thống kê tra cứu & hạn mức nạp</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Chỉ quản trị thấy mục này. Hạn mức ghi D1 miễn phí: 100.000 dòng/ngày, hồi lại 7 giờ sáng giờ Việt Nam.
+            </p>
+          </div>
+          {!adminStats ? (
+            <p className="text-sm text-slate-600">Đang tải thống kê…</p>
+          ) : (
+            <>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <div className="text-sm font-semibold text-amber-950">
+                  Ước tính lượt ghi hôm nay: {new Intl.NumberFormat('vi-VN').format(adminStats.ingestToday.estimatedRowsWritten)} / {new Intl.NumberFormat('vi-VN').format(adminStats.ingestToday.dailyLimit)} dòng
+                </div>
+                <div className="mt-2 h-2 rounded-full bg-amber-100 overflow-hidden">
+                  <div
+                    className="h-full bg-amber-600"
+                    style={{ width: `${Math.min(100, (adminStats.ingestToday.estimatedRowsWritten / adminStats.ingestToday.dailyLimit) * 100)}%` }}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-amber-900">
+                  Tính từ {adminStats.ingestToday.documentsUpdated} tài liệu cập nhật hôm nay ({new Intl.NumberFormat('vi-VN').format(adminStats.ingestToday.chunks)} đoạn, mỗi đoạn ước tính 4 dòng ghi kèm chỉ mục).
+                  {adminStats.ingestToday.estimatedRowsWritten > 70000
+                    ? ' Đã gần trần — nên giãn nạp sách lớn sang ngày mai hoặc dùng Nạp tiếp dở dang.'
+                    : ' Còn thoải mái để nạp thêm sách vừa.'}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">Tra nhiều nhất (có kết quả)</h3>
+                  {adminStats.topLookups.length === 0 ? (
+                    <p className="mt-2 text-sm text-slate-600">Chưa có dữ liệu thống kê mới.</p>
+                  ) : (
+                    <ul className="mt-2 space-y-1.5 text-sm text-slate-700">
+                      {adminStats.topLookups.map((row) => (
+                        <li key={row.question} className="flex justify-between gap-3">
+                          <span className="min-w-0 break-words">{row.question}</span>
+                          <span className="font-mono tabular-nums">{row.cnt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">Tra không ra kết quả (gợi ý sách còn thiếu)</h3>
+                  {adminStats.notFoundLookups.length === 0 ? (
+                    <p className="mt-2 text-sm text-slate-600">Chưa ghi nhận lượt tra không ra kết quả.</p>
+                  ) : (
+                    <ul className="mt-2 space-y-1.5 text-sm text-slate-700">
+                      {adminStats.notFoundLookups.map((row) => (
+                        <li key={row.question} className="flex justify-between gap-3">
+                          <span className="min-w-0 break-words">{row.question}</span>
+                          <span className="font-mono tabular-nums">{row.cnt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
       {/* Source list: chi hien trong quan tri cua admin */}
       {activeTab === 'sources' && (

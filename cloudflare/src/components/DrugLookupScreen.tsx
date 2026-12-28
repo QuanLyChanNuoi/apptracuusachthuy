@@ -11,7 +11,9 @@ import type {
 } from '../types/lookup';
 import { DrugDetailView } from './DrugDetailView';
 import {
+  cacheFavoriteDrug,
   clearLookupHistory,
+  getCachedFavoriteDrug,
   getFavoriteDrugs,
   getLookupHistory,
   recordLookupHistory,
@@ -134,6 +136,9 @@ export function DrugLookupScreen({
   // A–Z active-ingredient index explorer state
   const [lookupHistory, setLookupHistory] = useState<string[]>(() => getLookupHistory());
   const [favoriteDrugs, setFavoriteDrugs] = useState<string[]>(() => getFavoriteDrugs());
+  const [interactionA, setInteractionA] = useState('');
+  const [interactionB, setInteractionB] = useState('');
+  const [offlineDrug, setOfflineDrug] = useState<DrugResult | null>(null);
   const [availableInitials, setAvailableInitials] = useState<string[]>([]);
   const [selectedInitial, setSelectedInitial] = useState<string | null>(null);
   const [prefixDrugs, setPrefixDrugs] = useState<DrugSuggestion[]>([]);
@@ -646,7 +651,16 @@ export function DrugLookupScreen({
                       key={`fav-${drugName}`}
                       type="button"
                       disabled={isLoading}
-                      onClick={() => lookupActiveIngredient(drugName)}
+                      onClick={() => {
+                        const cached = getCachedFavoriteDrug<DrugResult>(drugName);
+                        if (cached && !navigator.onLine) {
+                          setOfflineDrug(cached);
+                        } else if (cached) {
+                          setOfflineDrug(cached);
+                        } else {
+                          lookupActiveIngredient(drugName);
+                        }
+                      }}
                       className="min-h-[34px] px-3 py-1.5 rounded-lg bg-amber-400/25 hover:bg-amber-400/40 text-xs text-white font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
                     >
                       {drugName}
@@ -683,6 +697,66 @@ export function DrugLookupScreen({
       </section>
 
       <ClinicalSafetyDisclaimer />
+
+      <section className="bg-white rounded-xl border border-teal-900/10 shadow-xs p-4 sm:p-5">
+        <h2 className="text-sm font-bold text-slate-900">Tra tương tác hai thuốc theo sách</h2>
+        <p className="mt-1 text-xs text-slate-600">
+          Nhập hai hoạt chất, hệ thống đối chiếu mục tương tác thuốc trong sách đã nạp.
+        </p>
+        <div className="mt-3 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2">
+          <input
+            value={interactionA}
+            onChange={(e) => setInteractionA(e.target.value)}
+            placeholder="Hoạt chất thứ nhất, ví dụ Ketamine"
+            className="min-h-[44px] px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#0F766E]"
+          />
+          <input
+            value={interactionB}
+            onChange={(e) => setInteractionB(e.target.value)}
+            placeholder="Hoạt chất thứ hai, ví dụ Diazepam"
+            className="min-h-[44px] px-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#0F766E]"
+          />
+          <button
+            type="button"
+            disabled={isLoading || !interactionA.trim() || !interactionB.trim()}
+            onClick={() =>
+              void executeLookup(
+                `Tương tác thuốc giữa ${interactionA.trim()} và ${interactionB.trim()} cho chó và mèo theo sách? Có dùng chung được không, cần thận trọng gì?`
+              )
+            }
+            className="min-h-[44px] px-4 rounded-lg bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#115E59] disabled:opacity-60 cursor-pointer"
+          >
+            Đối chiếu tương tác
+          </button>
+        </div>
+      </section>
+
+      {offlineDrug && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-slate-900">
+              Bản lưu ngoại tuyến: {offlineDrug.name} (xem được khi mất mạng)
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => lookupActiveIngredient(offlineDrug.name)}
+                className="min-h-[40px] px-3 rounded-lg border border-teal-300 text-sm font-medium text-[#0F766E] cursor-pointer"
+              >
+                Tra lại bản mới nhất
+              </button>
+              <button
+                type="button"
+                onClick={() => setOfflineDrug(null)}
+                className="min-h-[40px] px-3 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 cursor-pointer"
+              >
+                Đóng bản ngoại tuyến
+              </button>
+            </div>
+          </div>
+          <DrugDetailView drug={offlineDrug} />
+        </section>
+      )}
 
       {/* Main Results / Starter Cards Area */}
       {isLoading && <LookupLoadingCard />}
@@ -734,7 +808,13 @@ export function DrugLookupScreen({
                 <>
                   <button
                     type="button"
-                    onClick={() => setFavoriteDrugs(toggleFavoriteDrug(activeDrug.name))}
+                    onClick={() => {
+                      const next = toggleFavoriteDrug(activeDrug.name);
+                      if (next.some((x) => x.toLowerCase() === activeDrug.name.toLowerCase())) {
+                        cacheFavoriteDrug(activeDrug.name, activeDrug);
+                      }
+                      setFavoriteDrugs(next);
+                    }}
                     className="min-h-[40px] px-4 py-2 rounded-lg border border-amber-300 bg-amber-50 text-sm font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
                   >
                     {favoriteDrugs.some(

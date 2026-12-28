@@ -45,6 +45,30 @@ export function getFavoriteDrugs(): string[] {
   return readList(FAVORITES_KEY);
 }
 
+const FAVORITE_CACHE_KEY = 'tcs-favorite-drug-cache';
+
+export function cacheFavoriteDrug(name: string, drug: unknown): void {
+  try {
+    const raw = localStorage.getItem(FAVORITE_CACHE_KEY);
+    const cache = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    cache[name.toLowerCase()] = drug;
+    localStorage.setItem(FAVORITE_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Bo qua khi vuot dung luong luu tru trinh duyet.
+  }
+}
+
+export function getCachedFavoriteDrug<T>(name: string): T | null {
+  try {
+    const raw = localStorage.getItem(FAVORITE_CACHE_KEY);
+    if (!raw) return null;
+    const cache = JSON.parse(raw) as Record<string, T>;
+    return cache[name.toLowerCase()] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function toggleFavoriteDrug(name: string): string[] {
   const clean = name.trim();
   const current = getFavoriteDrugs();

@@ -275,6 +275,45 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
       return json({ proposals: await listSourceProposals(env.DB) });
     }
 
+    if (path === '/api/admin/stats' && method === 'GET') {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS lookup_events (
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           question TEXT NOT NULL,
+           status TEXT NOT NULL,
+           created_at TEXT NOT NULL
+         )`
+      ).run();
+      const top = await env.DB.prepare(
+        `SELECT question, COUNT(*) AS cnt FROM lookup_events
+         WHERE status = 'found' GROUP BY question ORDER BY cnt DESC LIMIT 15`
+      ).all<{ question: string; cnt: number }>();
+      const notFound = await env.DB.prepare(
+        `SELECT question, COUNT(*) AS cnt FROM lookup_events
+         WHERE status = 'not_found' GROUP BY question ORDER BY cnt DESC LIMIT 15`
+      ).all<{ question: string; cnt: number }>();
+      const todayStart = new Date();
+      todayStart.setUTCHours(0, 0, 0, 0);
+      const ingestedToday = await env.DB.prepare(
+        `SELECT COALESCE(SUM(chunk_count), 0) AS chunks, COUNT(*) AS docs
+         FROM documents WHERE updated_at >= ?`
+      )
+        .bind(todayStart.toISOString())
+        .first<{ chunks: number; docs: number }>();
+      const chunksToday = ingestedToday?.chunks ?? 0;
+      return json({
+        topLookups: top.results ?? [],
+        notFoundLookups: notFound.results ?? [],
+        ingestToday: {
+          documentsUpdated: ingestedToday?.docs ?? 0,
+          chunks: chunksToday,
+          // Uoc tinh: moi doan ghi kem chi muc FTS/phu ~4 dong ghi.
+          estimatedRowsWritten: chunksToday * 4,
+          dailyLimit: 100000,
+        },
+      });
+    }
+
     if (path === '/api/admin/documents' && method === 'GET') {
       return json({
         documents: await listAdminDocuments(env.DB),

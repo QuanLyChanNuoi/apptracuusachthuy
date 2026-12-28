@@ -629,6 +629,25 @@ export async function processPublicLookup(
     ? await runGroundedSynthesis(env, question, passages, options)
     : excerptFallback(passages);
 
+  // Thong ke quan tri (best-effort, khong lam hong tra cuu khi cham han muc ghi).
+  try {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS lookup_events (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         question TEXT NOT NULL,
+         status TEXT NOT NULL,
+         created_at TEXT NOT NULL
+       )`
+    ).run();
+    await env.DB.prepare(
+      'INSERT INTO lookup_events (question, status, created_at) VALUES (?, ?, ?)'
+    )
+      .bind(question.slice(0, 200), synthesis.status, new Date().toISOString())
+      .run();
+  } catch {
+    // Bo qua.
+  }
+
   const structuredJson = synthesis.structured ? JSON.stringify(synthesis.structured) : null;
   const committed = await commitLookup(
     env,
