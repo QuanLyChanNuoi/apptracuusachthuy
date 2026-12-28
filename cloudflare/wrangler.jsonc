@@ -25,6 +25,8 @@
     // Email quan tri (khong nhay cam). De trong code de moi lan deploy tu
     // GitHub khong xoa mat bien nhap tay tren dashboard.
     "ADMIN_EMAILS": "luatdinh2017@gmail.com",
+    // Ban GitHub Pages goi API ve Worker nay (CORS).
+    "CORS_ALLOWED_ORIGINS": "https://quanlychannuoi.github.io",
     // Model Gemini; doi tai day neu Google doi ten model, khong can sua code.
     "GEMINI_MODEL": "gemini-flash-latest",
     "GEMINI_FALLBACK_MODEL": "gemini-flash-lite-latest"
