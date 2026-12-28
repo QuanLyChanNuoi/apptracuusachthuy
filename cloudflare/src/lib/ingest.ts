@@ -31,7 +31,7 @@ export interface IngestResultDoc {
   updatedAt: string;
 }
 
-const MAX_FILE_BYTES = 35 * 1024 * 1024;
+const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const CHUNKS_PER_BATCH = 40;
 const DRUGS_PER_BATCH = 150;
 
@@ -135,7 +135,7 @@ export async function ingestDocument(params: IngestParams): Promise<{
   if (params.file) {
     const file = params.file;
     if (file.size > MAX_FILE_BYTES) {
-      throw new Error('Tệp tải lên vượt quá giới hạn 35 MB.');
+      throw new Error('Tệp tải lên vượt quá giới hạn 100 MB.');
     }
     const detected = detectFileType(file);
     if (!detected) {
