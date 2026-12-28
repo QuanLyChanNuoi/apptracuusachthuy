@@ -330,31 +330,31 @@ async function runGroundedSynthesis(
   let parsed: ModelLookupJson | null = null;
   let lastError: unknown = null;
 
-  // Chay song song Gemini + Workers AI, lay ket qua thanh cong dau tien
-  // de rut ngan thoi gian cho (truoc day noi tiep nhau mat 20-30 giay).
-  const attempts: Array<Promise<ModelLookupJson>> = [];
+  // Gemini truoc (nhanh khi dung duoc); loi vi tri/qua tai thi nghi
+  // 10 phut va di thang AI du phong, khong cho noi tiep tung model.
   if (Date.now() >= primaryCooldownUntilMs && Date.now() >= geminiCooldownUntilMs) {
-    attempts.push(
-      callGeminiOnce(env, primaryModel, prompt, 20000).catch((err) => {
-        if (err instanceof GeminiError && err.status === 429) {
-          primaryCooldownUntilMs = Date.now() + 10 * 60 * 1000;
-        }
-        noteGeminiFailure(err);
-        throw err;
-      })
-    );
-  }
-  if (env.AI) attempts.push(callWorkersAiOnce(env, prompt));
-  if (attempts.length > 0) {
     try {
-      parsed = await Promise.any(attempts);
+      parsed = await callGeminiOnce(env, primaryModel, prompt, 12000);
     } catch (err) {
-      lastError = err instanceof AggregateError ? err.errors[0] : err;
+      lastError = err;
+      if (err instanceof GeminiError && err.status === 429) {
+        primaryCooldownUntilMs = Date.now() + 10 * 60 * 1000;
+      }
+      noteGeminiFailure(err);
+      console.warn('Primary model failed:', err instanceof Error ? err.message : err);
+    }
+  }
+  if (!parsed && env.AI) {
+    try {
+      parsed = await callWorkersAiOnce(env, prompt);
+    } catch (err) {
+      lastError = err;
+      console.warn('Workers AI fallback failed:', err instanceof Error ? err.message : err);
     }
   }
   if (!parsed && fallbackModel !== primaryModel && Date.now() >= geminiCooldownUntilMs) {
     try {
-      parsed = await callGeminiOnce(env, fallbackModel, prompt, 15000);
+      parsed = await callGeminiOnce(env, fallbackModel, prompt, 12000);
     } catch (err) {
       lastError = err;
       noteGeminiFailure(err);
