@@ -200,6 +200,8 @@ export interface IngestParams {
   existingDocId?: string;
   /** Trang thai kich hoat sau khi nap xong (mac dinh true). */
   isActive?: boolean;
+  /** Sach chon tu Drive: giu nguyen file goc tren Drive, khong tai len lai. */
+  existingDriveFile?: { driveFileId: string; driveUrl: string };
   onProgress?: (p: IngestProgress) => void;
 }
 
@@ -232,13 +234,16 @@ export async function ingestDocument(params: IngestParams): Promise<{
     // Xin quyen Drive ngay luc nay (con cu chi bam nut cua quan tri, trinh
     // duyet khong chan popup); viec tai tep goc len Drive lam sau khi boc chu
     // thanh cong. Loi/tu choi quyen khong chan nap sach, chi canh bao.
-    onProgress?.({
-      stage: 'upload-drive',
-      message: 'Đang xin quyền lưu file gốc lên Google Drive…',
-      percent: 2,
-    });
+    if (!params.existingDriveFile) {
+      onProgress?.({
+        stage: 'upload-drive',
+        message: 'Đang xin quyền lưu file gốc lên Google Drive…',
+        percent: 2,
+      });
+    }
     try {
-      driveAccessToken = await getGoogleDriveAccessToken();
+      // Sach da o tren Drive thi khong xin quyen/tai len lai.
+      driveAccessToken = params.existingDriveFile ? null : await getGoogleDriveAccessToken();
     } catch (err) {
       driveWarning =
         err instanceof Error
@@ -321,8 +326,8 @@ export async function ingestDocument(params: IngestParams): Promise<{
     docId = data.document.id;
   }
 
-  let driveFileId: string | null = null;
-  let driveUrl: string | null = null;
+  let driveFileId: string | null = params.existingDriveFile?.driveFileId ?? null;
+  let driveUrl: string | null = params.existingDriveFile?.driveUrl ?? null;
   try {
     // 2) Luu tep goc len Google Drive cua quan tri (khong bat buoc cho tra
     // cuu; loi o day chi canh bao, sach van nap tiep).

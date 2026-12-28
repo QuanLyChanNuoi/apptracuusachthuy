@@ -49,8 +49,14 @@ function loadPickerScript(): Promise<void> {
   });
 }
 
-/** Mo Picker, tra ve File sach quan tri da chon (null neu huy). */
-export async function pickBookFromDrive(): Promise<File | null> {
+export interface PickedDriveBook {
+  file: File;
+  driveFileId: string;
+  driveUrl: string;
+}
+
+/** Mo Picker, tra ve sach quan tri da chon kem ma file Drive goc (null neu huy). */
+export async function pickBookFromDrive(): Promise<PickedDriveBook | null> {
   const token = await getGoogleDriveAccessToken();
   await loadPickerScript();
   const picker = window.google?.picker;
@@ -83,5 +89,9 @@ export async function pickBookFromDrive(): Promise<File | null> {
     throw new Error('Không tải được sách đã chọn từ Google Drive. Vui lòng thử lại.');
   }
   const blob = await res.blob();
-  return new File([blob], doc.name, { type: doc.mimeType || blob.type });
+  return {
+    file: new File([blob], doc.name, { type: doc.mimeType || blob.type }),
+    driveFileId: doc.id,
+    driveUrl: `https://drive.google.com/file/d/${doc.id}/view`,
+  };
 }

@@ -154,6 +154,10 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
   const [newTitle, setNewTitle] = useState('');
   const [newContent, setNewContent] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [pickedDriveFile, setPickedDriveFile] = useState<{
+    driveFileId: string;
+    driveUrl: string;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [ingestProgress, setIngestProgress] = useState<IngestProgress | null>(null);
 
@@ -392,6 +396,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
         headers,
         title: newTitle.trim(),
         file: inputMode === 'file' ? selectedFile : null,
+        existingDriveFile: pickedDriveFile ?? undefined,
         textContent: inputMode === 'text' ? newContent : undefined,
         onProgress: setIngestProgress,
       }) as { document?: AdminDocMeta; summary?: KnowledgeSummary; error?: string; driveWarning?: string };
@@ -418,6 +423,7 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
       setNewTitle('');
       setNewContent('');
       setSelectedFile(null);
+      setPickedDriveFile(null);
       setActiveTab('list');
       setFeedback({
         type: 'success',
@@ -1174,22 +1180,29 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
                     id="doc-file"
                     type="file"
                     accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
-                    onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                    onChange={(e) => {
+                      setSelectedFile(e.target.files?.[0] ?? null);
+                      setPickedDriveFile(null);
+                    }}
                     className="sr-only"
                   />
                   <button
                     type="button"
                     onClick={async () => {
                       try {
-                        const file = await pickBookFromDrive();
-                        if (file) {
-                          setSelectedFile(file);
+                        const picked = await pickBookFromDrive();
+                        if (picked) {
+                          setSelectedFile(picked.file);
+                          setPickedDriveFile({
+                            driveFileId: picked.driveFileId,
+                            driveUrl: picked.driveUrl,
+                          });
                           if (!newTitle.trim()) {
-                            setNewTitle(file.name.replace(/\.(pdf|txt|md)$/i, ''));
+                            setNewTitle(picked.file.name.replace(/\.(pdf|txt|md)$/i, ''));
                           }
                           setFeedback({
                             type: 'success',
-                            message: `Đã chọn sách từ Google Drive: ${file.name}. Bấm nạp để đưa vào kho.`,
+                            message: `Đã chọn sách từ Google Drive: ${picked.file.name}. File gốc giữ nguyên trên Drive, không tải lên lại. Bấm nạp để đưa vào kho.`,
                           });
                         }
                       } catch (err) {
