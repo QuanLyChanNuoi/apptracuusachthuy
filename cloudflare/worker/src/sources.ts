@@ -47,6 +47,33 @@ export async function ensureSourceTables(db: D1Database): Promise<void> {
   } catch {
     // Da co cot topics.
   }
+  try {
+    await db.prepare('ALTER TABLE source_proposals ADD COLUMN title_vi TEXT').run();
+  } catch {
+    // Da co cot title_vi.
+  }
+}
+
+// Dich tieu de tai lieu sang tieng Viet de admin tien tra cuu (Workers AI Free).
+async function translateTitleVi(env: Env, title: string): Promise<string | null> {
+  if (!env.AI) return null;
+  try {
+    const res = (await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Dich tieu de tai lieu thu y sau sang tieng Viet ngan gon, giu nguyen ten thuoc/hoat chat va ten rieng. Chi tra ve ban dich, khong giai thich.',
+        },
+        { role: 'user', content: title },
+      ],
+      max_tokens: 200,
+    })) as { response?: string };
+    const text = res.response?.trim();
+    return text ? text.slice(0, 500) : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface SourceSchedule {
@@ -130,12 +157,18 @@ export async function checkOpenSources(env: Env): Promise<{ added: number; check
           const hay = title.toLowerCase();
           if (!keywords.some((k) => hay.includes(k))) continue;
         }
+        const exists = await env.DB
+          .prepare('SELECT id FROM source_proposals WHERE url = ?')
+          .bind(link.slice(0, 1000))
+          .first();
+        if (exists) continue;
+        const titleVi = await translateTitleVi(env, title);
         const r = await env.DB
           .prepare(
-            `INSERT OR IGNORE INTO source_proposals (id, title, source, url, published_at, status, created_at)
-             VALUES (?, ?, ?, ?, ?, 'pending', ?)`
+            `INSERT OR IGNORE INTO source_proposals (id, title, title_vi, source, url, published_at, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`
           )
-          .bind(crypto.randomUUID(), title.slice(0, 500), feed.source, link.slice(0, 1000), pub || null, new Date().toISOString())
+          .bind(crypto.randomUUID(), title.slice(0, 500), titleVi, feed.source, link.slice(0, 1000), pub || null, new Date().toISOString())
           .run();
         if (r.meta.changes > 0) added++;
       }
@@ -154,7 +187,7 @@ export async function listSourceProposals(db: D1Database) {
   await ensureSourceTables(db);
   const { results } = await db
     .prepare(
-      `SELECT id, title, source, url, published_at, status, created_at
+      `SELECT id, title, title_vi, source, url, published_at, status, created_at
        FROM source_proposals ORDER BY created_at DESC LIMIT 100`
     )
     .all();

@@ -61,6 +61,18 @@ interface SourceSchedule {
   lastRunAt: string | null;
 }
 
+// Ban dich tieng Viet cua ten sach pho bien, hien duoi ten goc de tien tra cuu.
+function vietnameseBookTitle(title: string): string | null {
+  const t = title.toLowerCase();
+  if (t.includes("plumb")) return 'Sổ tay thuốc thú y Plumb';
+  if (t.includes('bsava')) return 'Danh mục thuốc thú nhỏ BSAVA';
+  if (t.includes('merck') || t.includes('msd veterinary')) return 'Cẩm nang thú y Merck/MSD';
+  if (t.includes('woah') || t.includes('terrestrial code')) return 'Bộ luật sức khỏe động vật trên cạn WOAH';
+  if (t.includes('wsava')) return 'Hướng dẫn toàn cầu WSAVA cho thú nhỏ';
+  if (t.includes('green book') || t.includes('animal drugs')) return 'Sách thuốc động vật được phê duyệt FDA (Green Book)';
+  return null;
+}
+
 const SOURCE_TOPIC_OPTIONS: Array<{ id: string; label: string }> = [
   { id: 'cho', label: 'Chó' },
   { id: 'meo', label: 'Mèo' },
@@ -76,6 +88,7 @@ const SOURCE_TOPIC_OPTIONS: Array<{ id: string; label: string }> = [
 interface SourceProposal {
   id: string;
   title: string;
+  title_vi: string | null;
   source: string;
   url: string;
   published_at: string | null;
@@ -1036,6 +1049,9 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
                       >
                         {p.title}
                       </a>
+                      {p.title_vi && (
+                        <p className="mt-0.5 text-sm text-slate-600 italic">{p.title_vi}</p>
+                      )}
                       <p className="mt-0.5 text-xs text-slate-500">
                         {p.source}
                         {p.published_at ? ` · ${p.published_at}` : ''} ·{' '}
@@ -1251,6 +1267,11 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
                       <tr key={docMeta.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3.5 px-4 font-medium text-slate-900 max-w-xs">
                           <span className="block truncate">{docMeta.title}</span>
+                          {vietnameseBookTitle(docMeta.title) && (
+                            <span className="block truncate text-xs font-normal italic text-slate-500">
+                              {vietnameseBookTitle(docMeta.title)}
+                            </span>
+                          )}
                           {docMeta.driveUrl && (
                             <a
                               href={docMeta.driveUrl}
