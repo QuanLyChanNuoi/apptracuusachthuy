@@ -11,6 +11,13 @@ import type {
 } from '../types/lookup';
 import { DrugDetailView } from './DrugDetailView';
 import {
+  clearLookupHistory,
+  getFavoriteDrugs,
+  getLookupHistory,
+  recordLookupHistory,
+  toggleFavoriteDrug,
+} from '../lib/history';
+import {
   ClinicalSafetyDisclaimer,
   DrugResultCard,
   FallbackStructuredAnswerCard,
@@ -125,6 +132,8 @@ export function DrugLookupScreen({
   const [highlightedIdx, setHighlightedIdx] = useState(-1);
 
   // A–Z active-ingredient index explorer state
+  const [lookupHistory, setLookupHistory] = useState<string[]>(() => getLookupHistory());
+  const [favoriteDrugs, setFavoriteDrugs] = useState<string[]>(() => getFavoriteDrugs());
   const [availableInitials, setAvailableInitials] = useState<string[]>([]);
   const [selectedInitial, setSelectedInitial] = useState<string | null>(null);
   const [prefixDrugs, setPrefixDrugs] = useState<DrugSuggestion[]>([]);
@@ -312,6 +321,9 @@ export function DrugLookupScreen({
         setRelatedSuggestions(
           Array.isArray(data.relatedSuggestions) ? data.relatedSuggestions : []
         );
+        if (data.status === 'found' && data.structured?.drugs?.[0]?.name) {
+          setLookupHistory(recordLookupHistory(data.structured.drugs[0].name));
+        }
         setSelectedDrugId(data.structured?.drugs?.[0]?.id ?? null);
         setSelectedProtocolId(data.structured?.protocols?.[0]?.id ?? null);
       } else {
@@ -623,6 +635,50 @@ export function DrugLookupScreen({
               ))}
             </div>
           </div>
+
+          {(favoriteDrugs.length > 0 || lookupHistory.length > 0) && (
+            <div className="flex flex-col gap-1.5 pt-1">
+              {favoriteDrugs.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs text-teal-100/85 mr-1">★ Thuốc yêu thích:</span>
+                  {favoriteDrugs.map((drugName) => (
+                    <button
+                      key={`fav-${drugName}`}
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => lookupActiveIngredient(drugName)}
+                      className="min-h-[34px] px-3 py-1.5 rounded-lg bg-amber-400/25 hover:bg-amber-400/40 text-xs text-white font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    >
+                      {drugName}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {lookupHistory.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs text-teal-100/85 mr-1">Tra gần đây:</span>
+                  {lookupHistory.slice(0, 8).map((drugName) => (
+                    <button
+                      key={`his-${drugName}`}
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => lookupActiveIngredient(drugName)}
+                      className="min-h-[34px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-white font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    >
+                      {drugName}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setLookupHistory(clearLookupHistory())}
+                    className="text-xs text-teal-100/70 hover:text-white underline cursor-pointer"
+                  >
+                    Xóa lịch sử
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </form>
       </section>
 
@@ -675,11 +731,24 @@ export function DrugLookupScreen({
               </div>
 
               {activeDrug && (
-                <DrugDetailView
-                  key={activeDrug.id}
-                  drug={activeDrug}
-                  onBack={() => setSelectedDrugId(null)}
-                />
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setFavoriteDrugs(toggleFavoriteDrug(activeDrug.name))}
+                    className="min-h-[40px] px-4 py-2 rounded-lg border border-amber-300 bg-amber-50 text-sm font-medium text-amber-900 hover:bg-amber-100 cursor-pointer"
+                  >
+                    {favoriteDrugs.some(
+                      (x) => x.toLowerCase() === activeDrug.name.toLowerCase()
+                    )
+                      ? `★ Đã ghim ${activeDrug.name} vào yêu thích (bấm để bỏ ghim)`
+                      : `☆ Ghim ${activeDrug.name} vào thuốc yêu thích`}
+                  </button>
+                  <DrugDetailView
+                    key={activeDrug.id}
+                    drug={activeDrug}
+                    onBack={() => setSelectedDrugId(null)}
+                  />
+                </>
               )}
             </>
           )}

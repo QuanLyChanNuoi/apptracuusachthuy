@@ -43,7 +43,14 @@ export function DrugDetailView({ drug, onBack }: DrugDetailViewProps) {
     return 'dog';
   });
 
-  const [weightInput, setWeightInput] = useState<string>('10');
+  const [weightInput, setWeightInput] = useState<string>(() => {
+    try {
+      return localStorage.getItem('tcs-last-weight-kg') || '10';
+    } catch {
+      return '10';
+    }
+  });
+  const [copiedDose, setCopiedDose] = useState(false);
   const [selectedDoseIdx, setSelectedDoseIdx] = useState<number>(firstCalculableIndex);
   const [strengthMode, setStrengthMode] = useState<'none' | 'liquid_mg_ml' | 'tablet_mg'>('none');
   const [strengthInput, setStrengthInput] = useState<string>('');
@@ -199,7 +206,14 @@ export function DrugDetailView({ drug, onBack }: DrugDetailViewProps) {
                   inputMode="decimal"
                   pattern="[0-9]*[.,]?[0-9]*"
                   value={weightInput}
-                  onChange={(e) => setWeightInput(e.target.value)}
+                  onChange={(e) => {
+                    setWeightInput(e.target.value);
+                    try {
+                      localStorage.setItem('tcs-last-weight-kg', e.target.value);
+                    } catch {
+                      // Bo qua.
+                    }
+                  }}
                   placeholder="Ví dụ: 10"
                   className="w-full min-h-[48px] sm:min-h-[40px] px-3 rounded-xl sm:rounded-lg bg-white border border-teal-200 text-base sm:text-sm font-mono tabular-nums text-slate-900 focus:outline-none focus:border-[#0F766E]"
                 />
@@ -316,6 +330,31 @@ export function DrugDetailView({ drug, onBack }: DrugDetailViewProps) {
                   </p>
                 )}
               </div>
+            )}
+
+            {estimate && activeDoseItem && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const text =
+                    `${drug.name} — ${species === 'dog' ? 'Chó' : 'Mèo'} ${weightInput} kg: ` +
+                    `${activeDoseItem.row.species} · ${activeDoseItem.row.route}: ${activeDoseItem.row.doseAndUnit}` +
+                    `${activeDoseItem.row.frequencyAndDuration ? ` (${activeDoseItem.row.frequencyAndDuration})` : ''}. ` +
+                    `Liều 1 lần ước tính: ${formatDoseRange(estimate.singleMin, estimate.singleMax, estimate.unit)}` +
+                    `${estimate.convertedMin !== undefined && estimate.convertedUnit ? ` ≈ ${formatDoseRange(estimate.convertedMin, estimate.convertedMax ?? estimate.convertedMin, estimate.convertedUnit)}` : ''}. ` +
+                    `Nguồn: ${drug.primarySource}${drug.pageRef ? `, ${drug.pageRef}` : ''}. Ước tính tham khảo từ sách, không phải y lệnh.`;
+                  try {
+                    await navigator.clipboard.writeText(text);
+                    setCopiedDose(true);
+                    window.setTimeout(() => setCopiedDose(false), 2000);
+                  } catch {
+                    setCopiedDose(false);
+                  }
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#0F766E] text-white text-sm font-medium hover:bg-[#115E59] cursor-pointer"
+              >
+                {copiedDose ? 'Đã sao chép kết quả tính liều' : 'Sao chép kết quả tính liều để gửi đồng nghiệp'}
+              </button>
             )}
 
             <p className="text-xs text-slate-600 leading-relaxed">
