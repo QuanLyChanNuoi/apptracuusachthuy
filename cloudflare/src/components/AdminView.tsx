@@ -885,6 +885,20 @@ export function AdminView({ onTotalLookupsChange }: AdminViewProps) {
               ],
             },
             {
+              title: 'Sách phác đồ điều trị chó mèo — cho mục Tra phác đồ',
+              items: [
+                'Giáo trình Bệnh của chó mèo (NXB Học viện Nông nghiệp, 2025) — nạp trước, tiếng Việt.',
+                'Giáo trình Kỹ thuật nuôi và phòng trị bệnh cho chó, mèo (CĐ Kỹ thuật Công-Nông nghiệp Quảng Trị) — phác đồ truyền nhiễm, nội khoa, ký sinh trùng, ngoại khoa.',
+                'Sách Nội khoa lâm sàng Chó & Mèo — nguồn bản mẫu đang dùng, nạp bản hợp lệ.',
+                'Giáo trình Chẩn đoán bệnh trong thú y (NXB Học viện Nông nghiệp, 2026) — bổ trợ chẩn đoán, siêu âm/X-quang chó mèo.',
+                'Small Animal Internal Medicine (Nelson & Couto) — Nội khoa thú nhỏ.',
+                'Textbook of Veterinary Internal Medicine (Ettinger & Feldman) — Giáo trình nội khoa thú y.',
+                'BSAVA Manual of Canine and Feline Gastroenterology — Sổ tay BSAVA bệnh tiêu hóa chó mèo; cùng dòng còn cấp cứu, da liễu, tim mạch.',
+                'Merck Veterinary Manual (chương chó mèo) — Cẩm nang thú y Merck, đọc mở trực tuyến.',
+                'WSAVA Global Guidelines — Hướng dẫn toàn cầu WSAVA: tiêm phòng, dinh dưỡng, đau, nha khoa.',
+              ],
+            },
+            {
               title: 'Đợt 2 — thuốc và đối chiếu',
               items: [
                 'Animal Drugs @ FDA (Green Book) — hoạt chất, dạng bào chế, loài được phê duyệt.',
